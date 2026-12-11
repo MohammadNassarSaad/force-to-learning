@@ -1,0 +1,80 @@
+@import "tailwindcss";
+
+@font-face {
+  font-family: "IBMPlexSansArabic";
+  src: url("/fonts/IBMPlexSansArabic-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "IBMPlexSansArabic";
+  src: url("/fonts/IBMPlexSansArabic-Medium.ttf") format("truetype");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "IBMPlexSansArabic";
+  src: url("/fonts/IBMPlexSansArabic-SemiBold.ttf") format("truetype");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* Warm paper ramp: slate scale remapped so every neutral reads as ink on paper. */
+@theme {
+  --color-slate-50: #f7f4ee;
+  --color-slate-100: #f1ece2;
+  --color-slate-200: #e4ddd0;
+  --color-slate-300: #cfc6b5;
+  --color-slate-400: #a39a8b;
+  --color-slate-500: #7b7266;
+  --color-slate-600: #5e554a;
+  --color-slate-700: #473f36;
+  --color-slate-800: #2e2823;
+  --color-slate-900: #1f1b16;
+
+  /* One accent, ink. Replaces the indigo scale used for actions and selection. */
+  --color-indigo-50: #f1ece2;
+  --color-indigo-100: #e6dfd2;
+  --color-indigo-200: #cfc6b5;
+  --color-indigo-600: #473f36;
+  --color-indigo-700: #1f1b16;
+  --color-indigo-800: #2e2823;
+  --color-indigo-900: #1f1b16;
+
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+:root {
+  --background: #f7f4ee;
+  --foreground: #1f1b16;
+}
+
+body {
+  font-family: "IBMPlexSansArabic", system-ui, -apple-system, sans-serif;
+  background-color: var(--background);
+  color: var(--foreground);
+}
+
+.inline-code-pill {
+  background-color: #e6dfd2;
+  color: #1f1b16;
+  padding: 0.1rem 0.4rem;
+  border-radius: 0.375rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.875em;
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+:focus-visible {
+  outline: 2px solid #473f36;
+  outline-offset: 2px;
+}
+
+/* One icon stroke across the app */
+.lucide {
+  stroke-width: 1.5;
+}
