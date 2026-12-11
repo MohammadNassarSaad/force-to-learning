@@ -1,0 +1,38 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Force to Learning",
+  "version": "0.1.0",
+  "identifier": "com.forcetolearning.desktop",
+  "build": {
+    "beforeDevCommand": "pnpm --filter @force-to-learning/web dev",
+    "devUrl": "http://localhost:3001",
+    "beforeBuildCommand": "pnpm --filter @force-to-learning/web build:desktop",
+    "frontendDist": "../../web/dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Force to Learning",
+        "width": 1200,
+        "height": 800,
+        "minWidth": 800,
+        "minHeight": 600,
+        "resizable": true
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ]
+  }
+}
