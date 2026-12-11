@@ -93,6 +93,7 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           if (-not $env:TELEGRAM_BOT_TOKEN -or -not $env:TELEGRAM_CHAT_ID) {
             Write-Host "Telegram secrets not configured; skipping Telegram upload."
             exit 0
@@ -103,6 +104,10 @@ jobs:
           $portable = Get-Item -Path "apps/desktop/src-tauri/target/release/force-to-learning.exe" -ErrorAction SilentlyContinue
           if ($portable) { $files += $portable }
 
+          if ($files.Count -eq 0) {
+            throw "No Windows release files found to send to Telegram."
+          }
+
           foreach ($file in $files) {
             $sizeMb = [math]::Round($file.Length / 1MB, 2)
             $caption = "Force to Learning - Windows Desktop ($($file.Name), ${sizeMb} MB)"
@@ -111,6 +116,18 @@ jobs:
               continue
             }
             $uri = "https://api.telegram.org/bot$($env:TELEGRAM_BOT_TOKEN)/sendDocument"
-            curl.exe -fsS -F "chat_id=$($env:TELEGRAM_CHAT_ID)" -F "document=@$($file.FullName)" -F "caption=$caption" $uri | Out-Null
+            $curlConfig = @(
+              "url = `"$uri`""
+              "fail"
+              "silent"
+              "show-error"
+              "form = `"chat_id=$($env:TELEGRAM_CHAT_ID)`""
+              "form = `"document=@$($file.FullName -replace '\\', '/')`""
+              "form = `"caption=$caption`""
+            ) -join "`n"
+            $curlConfig | curl.exe --config - | Out-Null
+            if ($LASTEXITCODE -ne 0) {
+              throw "Telegram upload failed for $($file.Name) with exit code $LASTEXITCODE"
+            }
             Write-Host "Sent $($file.Name) (${sizeMb} MB) to Telegram."
           }

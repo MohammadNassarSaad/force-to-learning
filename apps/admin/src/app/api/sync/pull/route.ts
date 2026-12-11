@@ -4,12 +4,13 @@ import { corsOptionsResponse, withCors } from "@/lib/cors";
 import { resolvePublicMediaUrl } from "@/lib/supabase/media-url";
 import { createUserSupabaseClient } from "@/lib/supabase/server";
 
-export function OPTIONS() {
-  return corsOptionsResponse();
+export function OPTIONS(request: Request) {
+  return corsOptionsResponse(request);
 }
 
 export async function POST(request: Request) {
-  const json = (body: unknown, init?: ResponseInit) => withCors(NextResponse.json(body, init));
+  const json = (body: unknown, init?: ResponseInit) =>
+    withCors(NextResponse.json(body, init), request);
   const authHeader = request.headers.get("authorization");
   const token = authHeader?.startsWith("Bearer ") ? authHeader.slice(7).trim() : null;
   if (!token) {

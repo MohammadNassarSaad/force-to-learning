@@ -1,6 +1,6 @@
 import "fake-indexeddb/auto";
-import { beforeEach, describe, expect, it } from "vitest";
-import { ForceToLearningWebDB } from "@/db/dexie";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ForceToLearningWebDB, webDb } from "@/db/dexie";
 import { getSavedSupabaseUrlOverride, saveSupabaseUrlOverride } from "@/db/queries";
 import {
   getActiveSupabaseUrl,
@@ -13,7 +13,14 @@ import { shouldRegisterServiceWorker } from "@/utils/runtime";
 
 describe("desktop runtime URL & media resolution", () => {
   beforeEach(() => {
+    vi.stubEnv("VITE_SUPABASE_ANON_KEY", "test-anon-key");
+    vi.stubEnv("VITE_SUPABASE_URL", "http://127.0.0.1:54321");
     setRuntimeSupabaseUrlOverride(null);
+  });
+
+  afterEach(() => {
+    setRuntimeSupabaseUrlOverride(null);
+    vi.unstubAllEnvs();
   });
 
   it("persists and clears Supabase URL override in Dexie", async () => {
@@ -25,16 +32,37 @@ describe("desktop runtime URL & media resolution", () => {
     await db.delete();
   });
 
-  it("recreates Supabase client when runtime override changes", () => {
+  it("recreates Supabase client when runtime override changes and falls back when cleared", () => {
+    expect(isSupabaseWebConfigured()).toBe(true);
+    expect(getActiveSupabaseUrl()).toBe("http://127.0.0.1:54321");
+    const baseline = getSupabaseClient();
+    expect(baseline).not.toBeNull();
+
     setRuntimeSupabaseUrlOverride("http://10.0.0.2:54321/");
     expect(getActiveSupabaseUrl()).toBe("http://10.0.0.2:54321");
     const first = getSupabaseClient();
+    expect(first).not.toBe(baseline);
+
     setRuntimeSupabaseUrlOverride("http://10.0.0.9:54321");
     expect(getActiveSupabaseUrl()).toBe("http://10.0.0.9:54321");
     const second = getSupabaseClient();
-    if (isSupabaseWebConfigured()) {
-      expect(first).not.toBe(second);
-    }
+    expect(second).not.toBe(first);
+
+    setRuntimeSupabaseUrlOverride(null);
+    expect(getActiveSupabaseUrl()).toBe("http://127.0.0.1:54321");
+    const restored = getSupabaseClient();
+    expect(restored).not.toBe(second);
+  });
+
+  it("syncs saveSupabaseUrlOverride on default webDb directly with getSupabaseClient", async () => {
+    await saveSupabaseUrlOverride("http://100.64.0.10:54321", webDb);
+    expect(getActiveSupabaseUrl()).toBe("http://100.64.0.10:54321");
+    const overriddenClient = getSupabaseClient();
+    expect(overriddenClient).not.toBeNull();
+
+    await saveSupabaseUrlOverride("", webDb);
+    expect(getActiveSupabaseUrl()).toBe("http://127.0.0.1:54321");
+    expect(getSupabaseClient()).not.toBe(overriddenClient);
   });
 
   it("uses /supabase proxy only when active Supabase URL is relative", () => {

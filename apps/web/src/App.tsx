@@ -152,10 +152,8 @@ export function App() {
       if (savedFontScale) setFontScale(savedFontScale);
       if (savedLang) setLanguage(savedLang);
       if (savedApiBase) setApiBaseOverride(savedApiBase);
-      if (savedSupabaseUrl) {
-        setSupabaseUrlOverride(savedSupabaseUrl);
-        setRuntimeSupabaseUrlOverride(savedSupabaseUrl);
-      }
+      setSupabaseUrlOverride(savedSupabaseUrl ?? "");
+      setRuntimeSupabaseUrlOverride(savedSupabaseUrl || null);
       setSidebarCollapsed(savedSidebarCollapsed);
       await refreshLocalState();
     })();

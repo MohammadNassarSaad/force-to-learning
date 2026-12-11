@@ -1,4 +1,5 @@
 import type { HighlightColor, StudyItemKind, SyncPullResponse } from "@force-to-learning/shared";
+import { setRuntimeSupabaseUrlOverride } from "@/sync/auth";
 import { reconcileReadingProgressWithTotal } from "@/utils/reading-progress";
 import { parseHeadingSegment } from "@/utils/segment-heading";
 import {
@@ -264,7 +265,11 @@ export async function saveSupabaseUrlOverride(
   url: string,
   db: ForceToLearningWebDB = webDb
 ): Promise<void> {
-  await setMetaValue(SUPABASE_URL_OVERRIDE_KEY, url.trim(), db);
+  const trimmed = url.trim();
+  await setMetaValue(SUPABASE_URL_OVERRIDE_KEY, trimmed, db);
+  if (db === webDb) {
+    setRuntimeSupabaseUrlOverride(trimmed || null);
+  }
 }
 
 export async function getLastSyncedAt(
