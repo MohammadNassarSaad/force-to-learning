@@ -36,13 +36,24 @@ When processing any raw English text, you MUST embody this persona and strictly 
      - `en_text`: Exact English figure caption verbatim (e.g., `Figure I-1. C4 conference system context diagram`), or a short plain-text English title if the figure has no printed caption.
      - `ar_translation`: Clean Arabic translation of the figure caption.
      - `ar_explanation`: Clear Arabic explanation describing the diagram's components, flow, labels (wrapping English labels inside `` `backticks` ``), and how it connects to the surrounding paragraphs.
-3. **Headings, Subheadings, and Bullet/List Items (قواعد العناوين والأقسام لطي المحتوى والفهرس العائم):**
+3. **Code Blocks & Terminal Transcripts (`type: code`, `is_heading: false`):**
+   - Multi-line code snippets, scripts, config/JSON/SQL blocks, and CLI terminal outputs MUST be placed in their own `:::segment` with `type: code` (never merged into prose or split line-by-line across separate segments).
+   - **`en_text` (`## en`):** Keep the code **100% verbatim** with exact newlines and indentation as plain text—do **not** wrap `## en` in triple backticks (```` ``` ````). All clients render `segment_type === 'code'` in an IDE-style monospace block with horizontal scrolling and copy support.
+   - **`ar_translation` (`## ar`):** Concise Arabic summary of what the code/command does.
+   - **`ar_explanation` (`## ex`):** Clear Arabic walkthrough of important lines, flags, and architecture notes (wrapping identifiers/flags in `` `backticks` ``; fenced ```` ```lang ```` blocks are also supported inside `## ex` if needed).
+4. **Tables (`parsePlainTextTable` in `en_text` + Markdown Table in `## ar`):**
+   - Keep an entire table in a **single** `:::segment` (`type: text`, `is_heading: false`).
+   - **`en_text` (`## en`):** Format as multi-line plain-text pipe rows—one row per line using ` | ` between columns, with the same column count across header and data rows, and **without** Markdown separator rows (`| --- | ---: |`). All clients automatically detect and render this as a scrollable bordered `<table>` while preserving exact character offsets per cell.
+   - **`ar_translation` (`## ar`):** Render as a clean standard Arabic Markdown table (`| العمود 1 | العمود 2 |` + `| --- | ---: |` + translated rows), which `InlineMarkdownText` renders as a formatted RTL table.
+   - **`ar_explanation` (`## ex`):** Summarize the key insights, patterns, and outliers from the table.
+5. **Headings, Subheadings, and Bullet/List Items (قواعد العناوين والأقسام لطي المحتوى والفهرس العائم):**
    - Keep standalone chapter/section/subsection headings as their own segment.
    - **Distinguishing Chapters (`section_title`) vs. Subheadings (`is_heading`):**
      - Use `section: "..."` (`section_title`) for **top-level chapter or major section dividers** (e.g., `Chapter 1: APIs`, `Preface`, `Part 2`). All segments inside that chapter/section inherit this `section_title` until a new major section starts.
      - For **subheadings inside a chapter/section** (e.g., `Who This Book Is For`, `Persona: Developer`), keep `section_title` as the parent chapter/section name (do **not** create a new `section_title` for every small subheading) and prefix the subheading's `en_text` with `## ` (or `### ` for sub-subheadings) or leave it as a clean unpunctuated heading line (`<= 90` chars). This ensures the reader renders the chapter as a collapsible parent section and the subheading as a collapsible heading card (`is_heading = true`) nested under that section in the floating Table of Contents (TOC).
    - **Unpunctuated Bullet/List Items:** If the original text contains bullet points or list items that do **not** end with a period (`.`), prefix their `en_text` with `- ` (e.g., `- Design, build, and test API-based systems`) or end them with a period so the heading detector never mistakes a bullet point for a collapsible heading!
-3. For **every** sentence (and every image/figure segment), produce:
+   - **YAML Frontmatter Quoting:** Always wrap `title` and `section` in double quotes (`title: "Title: Subtitle"`) whenever they contain `: ` so YAML parsing never fails.
+6. For **every** sentence (and every image/code/table segment), produce:
    - **`en_text` (الجملة الإنجليزية الأصلية كما هي حرفياً):** Plain text without outer `**` so character-offset highlights remain exact.
    - **`ar_translation` (الترجمة):** ترجمة عربية سليمة وطبيعية (ليست حرفية ركيكة).
    - **`ar_explanation` (الشرح المدمج تحت `## ex`):**

@@ -60,12 +60,48 @@ Figure I-1. C4 conference system context diagram
 ## ex
 يوضح هذا المخطط حدود نظام المؤتمر (`Conference System`) وكيفية تفاعل المستخدم الخارجي معه عبر المتصفح.
 :::
+
+:::segment
+type: code
+## en
+$ python mcp_cost.py github-mcp-server stdio --toolsets=default
+46 tools
+
+## ar
+تشغيل أداة فحص تكلفة الرموز لخادم `GitHub MCP` مع عرض عدد الأدوات الافتراضية (`46`).
+
+## ex
+يوضّح الأمر كيفية تمرير أمر تشغيل الخادم لحساب استهلاك `prompt_tokens` في كل طلب.
+:::
+
+:::segment
+## en
+Measure | Budget | Actual
+Largest paint | under 2.5 s | 1.32 s
+
+## ar
+| المقياس | الميزانية | الفعلي |
+| --- | ---: | ---: |
+| أكبر رسم (`LCP`) | أقل من `2.5 s` | `1.32 s` |
+
+## ex
+جدول مقارنة يوضح الحد المستهدف مقابل القياس الفعلي للأداء.
+:::
 ```
 
 ### Image Segment Rules (`type: image`)
 - Place `type: image` and `media: <https-url>` (or omit `type: image` when `media:` is provided) before `## en`.
 - `## en` holds the English figure caption/title (kept as plain text and never flagged as a collapsible subheading).
 - `## ar` and `## ex` hold the Arabic caption translation and conceptual explanation of the diagram/image.
+
+### Code Segment Rules (`type: code`)
+- Place `type: code` before `## en`.
+- `## en` holds the raw code or terminal output verbatim with exact newlines and indentation (no outer triple backticks). Always stored with `is_heading = false`.
+- Web, Desktop, Mobile, and Admin render `code` segments in a monospace horizontally-scrollable block with copy support.
+
+### Table Segment Rules
+- In `## en`, write multi-line plain-text pipe rows (`Col 1 | Col 2`, one row per line, matching column counts, without `| --- |` separator rows). Clients parse this via `parsePlainTextTable` into a real `<table>` while preserving character offsets.
+- In `## ar` and `## ex`, standard Markdown pipe tables (`| ... |\n| --- | ---: |`) and fenced code blocks (```` ```lang ````) are supported by `InlineMarkdownText`.
 
 ### Append Behavior (`mode: append`)
 - Looks up the existing document by `(folder, slug)` (or target document selected in the Admin UI).

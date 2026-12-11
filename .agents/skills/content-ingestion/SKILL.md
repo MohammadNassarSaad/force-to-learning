@@ -55,6 +55,38 @@ Because the user may feed a book or article **heading by heading, section by sec
      توضيح عناصر المخطط...
      :::
      ```
+   - **Code Segments (`type: code`):** When an article/book contains a code snippet, script, or terminal transcript, set `type: code` before `## en` and place the raw code **verbatim** inside `## en` without outer triple-backtick fences (```` ``` ````). Always set `is_heading: false` when `segment_type !== 'text'`. Web, Desktop, Mobile, and Admin all render `type: code` in a monospace, horizontally scrollable IDE-style block with preserved newlines/indentation:
+     ```markdown
+     :::segment
+     type: code
+     ## en
+     def greet(name: str) -> str:
+         return f"Hello, {name}"
+
+     ## ar
+     دالة `greet` تستقبل اسماً وتُرجع رسالة ترحيب نصية.
+
+     ## ex
+     - **توضيح / معرفياً:** مثال بسيط على تعريف الدوال مع `type annotations` في بايثون.
+     :::
+     ```
+   - **Table Segments (`type: text` with multi-line pipe rows):** Keep an entire table in a single `:::segment` (`is_heading: false`). In `## en`, write one row per line separated by ` | ` with identical column count across header and data rows (omitting `| --- |` separator lines so `en_text` stays clean plain text for `parsePlainTextTable`). In `## ar`, use a standard Markdown table (`| العمود | القيمة |\n| --- | ---: |\n...`), which `InlineMarkdownText` renders as a styled table:
+     ```markdown
+     :::segment
+     ## en
+     Measure | Budget | Actual
+     Largest paint | under 2.5 s | 1.32 s
+
+     ## ar
+     | المقياس | الميزانية | الفعلي |
+     | --- | ---: | ---: |
+     | أكبر رسم (`LCP`) | أقل من `2.5 s` | `1.32 s` |
+
+     ## ex
+     - **توضيح / معرفياً:** يوضح الجدول مقارنة القيم المستهدفة بالقيم الفعلية.
+     :::
+     ```
+   - **YAML Frontmatter Quoting:** Always quote `title: "..."` or `section: "..."` in YAML frontmatter if the text contains `: ` (e.g., `title: "MCP vs CLI vs Skills: What Each Costs in Context"`).
    - **Continuous Section Rule:** Every segment in a document belongs to the active `section_title` until a new major section begins. When inserting into the database, **carry forward (`forward-fill`) the active `section_title` to every segment in the batch** (and when using `mode: append`, inherit the last non-null `section_title` from the database unless the new batch starts a new section).
 2. **Distinguishing Major Sections (`section_title`) vs. Subheadings (`is_heading`):**
    - **Major Chapter / Section (`section_title`):** Use `section: "..."` when a new chapter or major top-level section begins (e.g., `Foreword`, `Preface`, `Chapter 1: Architecture`). If the chapter title itself is translated and explained as a segment, keep it as its own `:::segment` with `section: "Chapter Title"` and `is_heading = true`.
