@@ -214,6 +214,7 @@ export const WEB_TRANSLATIONS = {
       email: "البريد الإلكتروني",
       password: "كلمة المرور",
       apiBaseLabel: "رابط خادم المزامنة (اختياري — اتركه فارغاً محلياً)",
+      supabaseUrlLabel: "رابط Supabase للمصادقة والصور (اختياري)",
       submit: "دخول ومزامنة",
       saveSettings: "حفظ الإعدادات",
       cancel: "إلغاء"
@@ -370,6 +371,7 @@ export const WEB_TRANSLATIONS = {
       email: "Email Address",
       password: "Password",
       apiBaseLabel: "Sync API URL (optional — leave blank locally)",
+      supabaseUrlLabel: "Supabase Auth/Storage URL (optional)",
       submit: "Sign In & Sync",
       saveSettings: "Save Settings",
       cancel: "Cancel"

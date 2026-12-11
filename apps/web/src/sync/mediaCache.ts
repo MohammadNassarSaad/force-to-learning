@@ -1,22 +1,42 @@
 import { webDb, type ForceToLearningWebDB } from "@/db/dexie";
+import { getActiveSupabaseUrl, getRawConfiguredSupabaseUrl } from "./auth";
 
 const inflightDownloads = new Map<string, Promise<Blob | null>>();
 
-export function resolveReachableMediaUrl(rawUrl: string): string {
+export function resolveReachableMediaUrl(
+  rawUrl: string,
+  activeSupabaseUrl?: string
+): string {
   const trimmed = rawUrl.trim();
   if (!trimmed) return rawUrl;
   if (trimmed.startsWith("/")) return trimmed;
 
+  const effectiveSupabaseUrl = (activeSupabaseUrl ?? getRawConfiguredSupabaseUrl() ?? getActiveSupabaseUrl()).trim();
+
   try {
     const parsed = new URL(trimmed);
     const isSupabaseStoragePath = parsed.pathname.startsWith("/storage/");
-    const isLocalSupabaseHost =
-      parsed.port === "54321" ||
-      parsed.hostname === "127.0.0.1" ||
-      parsed.hostname === "localhost";
+    if (!isSupabaseStoragePath) {
+      return trimmed;
+    }
 
-    if (isSupabaseStoragePath && isLocalSupabaseHost) {
-      return `/supabase${parsed.pathname}${parsed.search}`;
+    const isLoopbackHost =
+      parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost";
+
+    if (effectiveSupabaseUrl.startsWith("/")) {
+      if (parsed.port === "54321" || isLoopbackHost) {
+        const proxyPrefix = effectiveSupabaseUrl === "/" ? "" : effectiveSupabaseUrl.replace(/\/+$/, "");
+        return `${proxyPrefix}${parsed.pathname}${parsed.search}`;
+      }
+      return trimmed;
+    }
+
+    if (isLoopbackHost && /^https?:\/\//i.test(effectiveSupabaseUrl)) {
+      const target = new URL(effectiveSupabaseUrl);
+      parsed.protocol = target.protocol;
+      parsed.hostname = target.hostname;
+      parsed.port = target.port;
+      return parsed.toString();
     }
 
     return trimmed;

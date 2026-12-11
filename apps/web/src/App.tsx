@@ -22,6 +22,7 @@ import {
   getSavedFontScale,
   getSavedLanguageMode,
   getSavedSidebarCollapsed,
+  getSavedSupabaseUrlOverride,
   getSavedThemeMode,
   listDashboardDocuments,
   listFolders,
@@ -45,11 +46,13 @@ import {
   getCachedUserEmail,
   getCachedUserId,
   SessionExpiredError,
+  setRuntimeSupabaseUrlOverride,
   signOutWeb
 } from "@/sync/auth";
 import { runSync } from "@/sync/engine";
 import { THEME_ORDER, WEB_THEMES } from "@/theme/tokens";
 import { hasArabicText, type AppLanguage } from "@/utils/auth-errors";
+import { isTauriRuntime } from "@/utils/runtime";
 import { DashboardView } from "@/views/DashboardView";
 import { FolderView, type FolderTabKey } from "@/views/FolderView";
 import { ReaderView } from "@/views/ReaderView";
@@ -83,6 +86,7 @@ export function App() {
   const [userId, setUserId] = useState<string | null>(() => getCachedUserId());
   const [userEmail, setUserEmail] = useState<string | null>(() => getCachedUserEmail());
   const [apiBaseOverride, setApiBaseOverride] = useState<string>("");
+  const [supabaseUrlOverride, setSupabaseUrlOverride] = useState<string>("");
   const [refreshVersion, setRefreshVersion] = useState(0);
 
   const [isOnline, setIsOnline] = useState<boolean>(() =>
@@ -99,9 +103,10 @@ export function App() {
   const enteredNativeFullscreenRef = useRef(false);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [isStandaloneApp, setIsStandaloneApp] = useState<boolean>(() =>
-    typeof window !== "undefined"
+    isTauriRuntime() ||
+    (typeof window !== "undefined"
       ? window.matchMedia?.("(display-mode: standalone)").matches ?? false
-      : false
+      : false)
   );
 
   const theme = WEB_THEMES[themeMode];
@@ -125,20 +130,32 @@ export function App() {
 
   useEffect(() => {
     (async () => {
-      const [savedTheme, savedFont, savedFontScale, savedLang, savedApiBase, savedSidebarCollapsed] =
-        await Promise.all([
-          getSavedThemeMode(),
-          getSavedFontFamilyMode(),
-          getSavedFontScale(),
-          getSavedLanguageMode(),
-          getSavedApiBaseOverride(),
-          getSavedSidebarCollapsed()
-        ]);
+      const [
+        savedTheme,
+        savedFont,
+        savedFontScale,
+        savedLang,
+        savedApiBase,
+        savedSupabaseUrl,
+        savedSidebarCollapsed
+      ] = await Promise.all([
+        getSavedThemeMode(),
+        getSavedFontFamilyMode(),
+        getSavedFontScale(),
+        getSavedLanguageMode(),
+        getSavedApiBaseOverride(),
+        getSavedSupabaseUrlOverride(),
+        getSavedSidebarCollapsed()
+      ]);
       if (savedTheme) setThemeMode(savedTheme);
       if (savedFont) setFontMode(savedFont);
       if (savedFontScale) setFontScale(savedFontScale);
       if (savedLang) setLanguage(savedLang);
       if (savedApiBase) setApiBaseOverride(savedApiBase);
+      if (savedSupabaseUrl) {
+        setSupabaseUrlOverride(savedSupabaseUrl);
+        setRuntimeSupabaseUrlOverride(savedSupabaseUrl);
+      }
       setSidebarCollapsed(savedSidebarCollapsed);
       await refreshLocalState();
     })();
@@ -731,6 +748,7 @@ export function App() {
         theme={theme}
         language={language}
         initialApiBase={apiBaseOverride}
+        initialSupabaseUrl={supabaseUrlOverride}
         isLoggedIn={Boolean(userId)}
         onClose={() => setLoginOpen(false)}
         onLoggedIn={(loggedId, email) => {
@@ -740,6 +758,7 @@ export function App() {
           void executeSync();
         }}
         onApiBaseSaved={(nextBase) => setApiBaseOverride(nextBase)}
+        onSupabaseUrlSaved={(nextSupabaseUrl) => setSupabaseUrlOverride(nextSupabaseUrl)}
       />
     </div>
   );

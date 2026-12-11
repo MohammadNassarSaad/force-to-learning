@@ -32,6 +32,7 @@ const READER_DISPLAY_MODE_KEY = "reader_display_mode";
 const READER_RAIL_COLLAPSED_KEY = "reader_rail_collapsed";
 const SIDEBAR_COLLAPSED_KEY = "web_sidebar_collapsed";
 const API_BASE_OVERRIDE_KEY = "app_api_base_override";
+const SUPABASE_URL_OVERRIDE_KEY = "app_supabase_url_override";
 
 export type ThemeMode =
   | "light"
@@ -251,6 +252,19 @@ export async function saveApiBaseOverride(
   db: ForceToLearningWebDB = webDb
 ): Promise<void> {
   await setMetaValue(API_BASE_OVERRIDE_KEY, url.trim(), db);
+}
+
+export async function getSavedSupabaseUrlOverride(
+  db: ForceToLearningWebDB = webDb
+): Promise<string | null> {
+  return getMetaValue(SUPABASE_URL_OVERRIDE_KEY, db);
+}
+
+export async function saveSupabaseUrlOverride(
+  url: string,
+  db: ForceToLearningWebDB = webDb
+): Promise<void> {
+  await setMetaValue(SUPABASE_URL_OVERRIDE_KEY, url.trim(), db);
 }
 
 export async function getLastSyncedAt(

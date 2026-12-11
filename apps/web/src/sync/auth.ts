@@ -5,7 +5,12 @@ const USER_EMAIL_KEY = "ftl_web_user_email";
 const ACCESS_TOKEN_KEY = "ftl_web_access_token";
 const REFRESH_TOKEN_KEY = "ftl_web_refresh_token";
 const EXPIRES_AT_KEY = "ftl_web_expires_at";
+const SUPABASE_URL_OVERRIDE_STORAGE_KEY = "ftl_web_supabase_url_override";
 const EXPIRY_BUFFER_MS = 60_000;
+
+let memorySupabaseUrlOverride: string | null = null;
+let cachedSupabaseClient: SupabaseClient | null = null;
+let cachedSupabaseKey = "";
 
 export class SessionExpiredError extends Error {
   constructor(message = "انتهت صلاحية الجلسة. يرجى تسجيل الدخول مرة أخرى.") {
@@ -14,26 +19,69 @@ export class SessionExpiredError extends Error {
   }
 }
 
-const rawSupabaseUrl = (import.meta.env.VITE_SUPABASE_URL ?? "").trim();
-const supabaseUrl = rawSupabaseUrl.startsWith("/")
-  ? typeof window !== "undefined"
-    ? `${window.location.origin}${rawSupabaseUrl}`
-    : `http://127.0.0.1:54321`
-  : rawSupabaseUrl;
-const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY ?? "";
+function normalizeUrl(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  return trimmed === "/" ? "/" : trimmed.replace(/\/+$/, "");
+}
 
-export const supabaseWeb: SupabaseClient | null =
-  supabaseUrl && supabaseAnonKey
-    ? createClient(supabaseUrl, supabaseAnonKey, {
-        auth: {
-          persistSession: false,
-          autoRefreshToken: false
-        }
-      })
-    : null;
+export function setRuntimeSupabaseUrlOverride(url: string | null): void {
+  const normalized = url ? normalizeUrl(url) : "";
+  memorySupabaseUrlOverride = normalized || null;
+  if (typeof localStorage !== "undefined") {
+    if (normalized) {
+      localStorage.setItem(SUPABASE_URL_OVERRIDE_STORAGE_KEY, normalized);
+    } else {
+      localStorage.removeItem(SUPABASE_URL_OVERRIDE_STORAGE_KEY);
+    }
+  }
+  cachedSupabaseClient = null;
+  cachedSupabaseKey = "";
+}
+
+export function getRawConfiguredSupabaseUrl(): string {
+  const stored =
+    memorySupabaseUrlOverride ??
+    (typeof localStorage !== "undefined"
+      ? localStorage.getItem(SUPABASE_URL_OVERRIDE_STORAGE_KEY)
+      : null);
+  const candidate = normalizeUrl(stored || (import.meta.env.VITE_SUPABASE_URL ?? ""));
+  return candidate;
+}
+
+export function getActiveSupabaseUrl(): string {
+  const raw = getRawConfiguredSupabaseUrl();
+  if (!raw) return "";
+  if (raw.startsWith("/")) {
+    return typeof window !== "undefined" ? `${window.location.origin}${raw}` : "http://127.0.0.1:54321";
+  }
+  return raw;
+}
+
+export function getSupabaseClient(): SupabaseClient | null {
+  const supabaseUrl = getActiveSupabaseUrl();
+  const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY ?? "";
+  if (!supabaseUrl || !supabaseAnonKey) {
+    return null;
+  }
+
+  const nextKey = `${supabaseUrl}|${supabaseAnonKey}`;
+  if (cachedSupabaseClient && cachedSupabaseKey === nextKey) {
+    return cachedSupabaseClient;
+  }
+
+  cachedSupabaseClient = createClient(supabaseUrl, supabaseAnonKey, {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false
+    }
+  });
+  cachedSupabaseKey = nextKey;
+  return cachedSupabaseClient;
+}
 
 export function isSupabaseWebConfigured(): boolean {
-  return Boolean(supabaseWeb);
+  return Boolean(getSupabaseClient());
 }
 
 function persistSession(
@@ -65,12 +113,13 @@ export function getCachedUserEmail(): string | null {
 }
 
 export async function refreshWebSession(): Promise<string | null> {
-  if (!supabaseWeb) return null;
+  const client = getSupabaseClient();
+  if (!client) return null;
 
   const refreshToken = localStorage.getItem(REFRESH_TOKEN_KEY);
   if (!refreshToken) return null;
 
-  const { data, error } = await supabaseWeb.auth.refreshSession({
+  const { data, error } = await client.auth.refreshSession({
     refresh_token: refreshToken
   });
 
@@ -115,11 +164,12 @@ export async function signInWithEmail(
   email: string,
   password: string
 ): Promise<{ userId: string; email: string }> {
-  if (!supabaseWeb) {
+  const client = getSupabaseClient();
+  if (!client) {
     throw new Error("إعدادات Supabase غير مضبوطة (VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY).");
   }
 
-  const { data, error } = await supabaseWeb.auth.signInWithPassword({
+  const { data, error } = await client.auth.signInWithPassword({
     email,
     password
   });

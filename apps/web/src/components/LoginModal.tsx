@@ -1,8 +1,12 @@
-import { useState } from "react";
-import { Eye, EyeOff, KeyRound, Server, X } from "lucide-react";
-import { saveApiBaseOverride } from "@/db/queries";
+import { useEffect, useState } from "react";
+import { Database, Eye, EyeOff, KeyRound, Server, X } from "lucide-react";
+import { saveApiBaseOverride, saveSupabaseUrlOverride } from "@/db/queries";
 import { WEB_TRANSLATIONS } from "@/i18n/translations";
-import { isSupabaseWebConfigured, signInWithEmail } from "@/sync/auth";
+import {
+  isSupabaseWebConfigured,
+  setRuntimeSupabaseUrlOverride,
+  signInWithEmail
+} from "@/sync/auth";
 import type { WebTheme } from "@/theme/tokens";
 import { formatAuthErrorMessage, type AppLanguage } from "@/utils/auth-errors";
 
@@ -11,35 +15,55 @@ export function LoginModal({
   theme,
   language,
   initialApiBase,
+  initialSupabaseUrl,
   isLoggedIn,
   onClose,
   onLoggedIn,
-  onApiBaseSaved
+  onApiBaseSaved,
+  onSupabaseUrlSaved
 }: {
   open: boolean;
   theme: WebTheme;
   language: AppLanguage;
   initialApiBase: string;
+  initialSupabaseUrl: string;
   isLoggedIn: boolean;
   onClose: () => void;
   onLoggedIn: (userId: string, email: string) => void;
   onApiBaseSaved: (apiBase: string) => void;
+  onSupabaseUrlSaved: (supabaseUrl: string) => void;
 }) {
   const t = WEB_TRANSLATIONS[language].login;
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [apiBase, setApiBase] = useState(initialApiBase);
+  const [supabaseUrl, setSupabaseUrl] = useState(initialSupabaseUrl);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (open) {
+      setApiBase(initialApiBase);
+      setSupabaseUrl(initialSupabaseUrl);
+      setError(null);
+    }
+  }, [open, initialApiBase, initialSupabaseUrl]);
 
   if (!open) return null;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
-    await saveApiBaseOverride(apiBase);
-    onApiBaseSaved(apiBase.trim());
+    const trimmedApi = apiBase.trim();
+    const trimmedSupabase = supabaseUrl.trim();
+    await Promise.all([
+      saveApiBaseOverride(trimmedApi),
+      saveSupabaseUrlOverride(trimmedSupabase)
+    ]);
+    setRuntimeSupabaseUrlOverride(trimmedSupabase || null);
+    onApiBaseSaved(trimmedApi);
+    onSupabaseUrlSaved(trimmedSupabase);
 
     if (isLoggedIn && !email.trim() && !password) {
       onClose();
@@ -190,6 +214,29 @@ export function LoginModal({
               value={apiBase}
               onChange={(e) => setApiBase(e.target.value)}
               placeholder="http://localhost:3000"
+              className="w-full rounded-xl border px-3.5 py-2 font-mono text-xs outline-none focus:ring-2"
+              style={{
+                backgroundColor: theme.surfaceElevated,
+                borderColor: theme.borderStrong,
+                color: theme.textPrimary
+              }}
+            />
+          </div>
+
+          <div>
+            <label
+              className="flex items-center gap-1.5 text-xs font-semibold mb-1.5"
+              style={{ color: theme.textSecondary }}
+            >
+              <Database className="h-3.5 w-3.5" />
+              <span>{t.supabaseUrlLabel}</span>
+            </label>
+            <input
+              dir="ltr"
+              type="url"
+              value={supabaseUrl}
+              onChange={(e) => setSupabaseUrl(e.target.value)}
+              placeholder="http://127.0.0.1:54321"
               className="w-full rounded-xl border px-3.5 py-2 font-mono text-xs outline-none focus:ring-2"
               style={{
                 backgroundColor: theme.surfaceElevated,
