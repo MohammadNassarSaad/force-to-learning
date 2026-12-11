@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { ArrowRight, ImagePlus, Trash2, Upload } from "lucide-react";
+import { EnSegmentContent } from "@/components/EnSegmentContent";
 import { InlineMarkdownText } from "@/components/InlineMarkdownText";
 
 interface SegmentItem {
@@ -410,6 +411,11 @@ export default function DocumentDetailPage() {
                     صورة / شكل
                   </div>
                 )}
+                {seg.segment_type === "code" && (
+                  <div className="text-xs font-semibold text-slate-700 bg-slate-100 inline-block px-2.5 py-1 rounded-md">
+                    كود برمجي
+                  </div>
+                )}
               </div>
 
               <div className="flex items-center gap-2">
@@ -454,9 +460,10 @@ export default function DocumentDetailPage() {
             )}
 
             <div className="flex items-start justify-between gap-3">
-              <p dir="ltr" className="text-base font-semibold text-slate-900 leading-relaxed flex-1">
-                {seg.en_text}
-              </p>
+              <EnSegmentContent
+                enText={seg.en_text}
+                segmentType={seg.segment_type ?? "text"}
+              />
               <span className="text-xs font-mono text-slate-400">#{seg.order_index}</span>
             </div>
 

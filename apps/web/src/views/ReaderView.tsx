@@ -23,9 +23,18 @@ import {
   Trash2,
   X
 } from "lucide-react";
-import type { HighlightColor, StudyItemKind } from "@force-to-learning/shared";
+import {
+  parsePlainTextTable,
+  type HighlightColor,
+  type StudyItemKind
+} from "@force-to-learning/shared";
 import { InlineMarkdownText } from "@/components/InlineMarkdownText";
 import { OfflineImage } from "@/components/OfflineImage";
+import {
+  AnnotatedSpansText,
+  CodeSegmentBlock,
+  TableSegmentBlock
+} from "@/components/SegmentRichBlocks";
 import { StudyItemPopoverModal } from "@/components/StudyItemPopoverModal";
 import {
   createHighlightOffline,
@@ -526,7 +535,7 @@ export function ReaderView({
   }
 
   function handleMouseUpOnSegment(
-    e: React.MouseEvent<HTMLParagraphElement>,
+    e: React.MouseEvent<HTMLElement>,
     seg: LocalSegment
   ) {
     const sel = window.getSelection();
@@ -1523,6 +1532,11 @@ export function ReaderView({
                 studyTriggers
               );
               const spans = buildAnnotatedSpans(seg.enText, highlightRanges, inlineTriggers);
+              const isCodeSegment = seg.segmentType === "code";
+              const plainTextTable =
+                !isCodeSegment && seg.segmentType === "text"
+                  ? parsePlainTextTable(seg.enText)
+                  : null;
               const isBookmarked = progress?.bookmarkSegmentId === seg.id;
               const isExpanded = expandedMap[seg.id] ?? showAllDetails;
               const sectionIsArabic = seg.sectionTitle ? hasArabicText(seg.sectionTitle) : false;
@@ -1909,12 +1923,22 @@ export function ReaderView({
                             <p
                               dir="ltr"
                               onMouseUp={(e) => handleMouseUpOnSegment(e, seg)}
-                              className="font-en-reading select-text"
+                              className={`select-text ${
+                                isCodeSegment
+                                  ? "font-mono whitespace-pre-wrap"
+                                  : plainTextTable
+                                    ? "font-en-reading whitespace-pre-wrap"
+                                    : "font-en-reading"
+                              }`}
                               style={{
                                 color: theme.textPrimary,
                                 textAlign: "left",
-                                fontSize: "calc(18px * var(--reading-font-scale, 1))",
-                                lineHeight: "calc(28px * var(--reading-font-scale, 1))"
+                                fontSize: isCodeSegment
+                                  ? "calc(13.5px * var(--reading-font-scale, 1))"
+                                  : "calc(18px * var(--reading-font-scale, 1))",
+                                lineHeight: isCodeSegment
+                                  ? "calc(22px * var(--reading-font-scale, 1))"
+                                  : "calc(28px * var(--reading-font-scale, 1))"
                               }}
                             >
                               {tokenizeTextWithOffsets(seg.enText).map((tok, tIdx) => {
@@ -1973,6 +1997,36 @@ export function ReaderView({
                               })}
                             </p>
                           </div>
+                        ) : isCodeSegment ? (
+                          <CodeSegmentBlock
+                            enText={seg.enText}
+                            spans={spans}
+                            segHighlights={segHighlights}
+                            theme={theme}
+                            isArticleMode={isArticleMode}
+                            onToggleExpand={() => toggleSegmentExpanded(seg.id)}
+                            onMouseUp={(e) => handleMouseUpOnSegment(e, seg)}
+                            onInspectStudyItem={(item) => setInspectedStudyItem(item)}
+                            onInspectHighlight={(h) => {
+                              const match = segHighlights.find((lh) => lh.id === h.id);
+                              if (match) setInspectedHighlight(match);
+                            }}
+                            onCopy={handleCopyEnglishText}
+                          />
+                        ) : plainTextTable ? (
+                          <TableSegmentBlock
+                            table={plainTextTable}
+                            spans={spans}
+                            segHighlights={segHighlights}
+                            theme={theme}
+                            isArticleMode={isArticleMode}
+                            onToggleExpand={() => toggleSegmentExpanded(seg.id)}
+                            onInspectStudyItem={(item) => setInspectedStudyItem(item)}
+                            onInspectHighlight={(h) => {
+                              const match = segHighlights.find((lh) => lh.id === h.id);
+                              if (match) setInspectedHighlight(match);
+                            }}
+                          />
                         ) : (
                           <p
                             dir="ltr"
@@ -2009,61 +2063,16 @@ export function ReaderView({
                               lineHeight: "calc(28px * var(--reading-font-scale, 1))"
                             }}
                           >
-                            {spans.map((span, idx) => {
-                              const hlBg = span.highlight
-                                ? theme.highlightBg[span.highlight.color] ??
-                                  theme.highlightBg.yellow
-                                : undefined;
-                              const hlColor = span.highlight
-                                ? theme.highlightText[span.highlight.color]
-                                : undefined;
-
-                              if (span.studyItem) {
-                                return (
-                                  <span
-                                    key={idx}
-                                    onClick={(e) => {
-                                      const sel = window.getSelection();
-                                      if (sel && !sel.isCollapsed) return;
-                                      e.stopPropagation();
-                                      setInspectedStudyItem(span.studyItem);
-                                    }}
-                                    className={`font-semibold cursor-pointer hover:underline ${
-                                      hlBg ? "underline decoration-dotted underline-offset-4" : ""
-                                    }`}
-                                    style={{
-                                      color: theme.studyTriggerText,
-                                      backgroundColor: hlBg
-                                    }}
-                                  >
-                                    {span.text}
-                                  </span>
-                                );
-                              }
-
-                              if (span.highlight) {
-                                return (
-                                  <span
-                                    key={idx}
-                                    onClick={(e) => {
-                                      const sel = window.getSelection();
-                                      if (sel && !sel.isCollapsed) return;
-                                      e.stopPropagation();
-                                      const match = segHighlights.find(
-                                        (h) => h.id === span.highlight!.id
-                                      );
-                                      if (match) setInspectedHighlight(match);
-                                    }}
-                                    className="cursor-pointer rounded-xs"
-                                    style={{ backgroundColor: hlBg, color: hlColor }}
-                                  >
-                                    {span.text}
-                                  </span>
-                                );
-                              }
-
-                              return <span key={idx}>{span.text}</span>;
-                            })}
+                            <AnnotatedSpansText
+                              spans={spans}
+                              segHighlights={segHighlights}
+                              theme={theme}
+                              onInspectStudyItem={(item) => setInspectedStudyItem(item)}
+                              onInspectHighlight={(h) => {
+                                const match = segHighlights.find((lh) => lh.id === h.id);
+                                if (match) setInspectedHighlight(match);
+                              }}
+                            />
                           </p>
                         )}
 

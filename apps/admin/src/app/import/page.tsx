@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { parseMarkdown } from "@force-to-learning/shared";
 import { AlertCircle, CheckCircle2, FileUp, ImagePlus } from "lucide-react";
+import { EnSegmentContent } from "@/components/EnSegmentContent";
 import { InlineMarkdownText } from "@/components/InlineMarkdownText";
 
 const SAMPLE_DOC_MD = `---
@@ -300,6 +301,11 @@ export default function ImportPage() {
                               صورة / شكل
                             </span>
                           )}
+                          {seg.segmentType === "code" && (
+                            <span className="inline-block rounded bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">
+                              كود برمجي
+                            </span>
+                          )}
                         </div>
                         {seg.mediaUrl && (
                           <div className="overflow-hidden rounded-lg border border-slate-200 bg-slate-50 p-2">
@@ -311,9 +317,11 @@ export default function ImportPage() {
                             />
                           </div>
                         )}
-                        <p dir="ltr" className="text-sm font-semibold text-slate-900">
-                          {seg.enText}
-                        </p>
+                        <EnSegmentContent
+                          enText={seg.enText}
+                          segmentType={seg.segmentType}
+                          className="text-sm"
+                        />
                         <div className="text-sm text-slate-800 border-t border-slate-100 pt-2">
                           <InlineMarkdownText text={seg.arTranslation} />
                         </div>

@@ -69,6 +69,66 @@ export function InlineMarkdownText({ text }: { text: string }) {
             </blockquote>
           );
         }
+        if (block.type === "codeblock") {
+          return (
+            <div
+              key={idx}
+              dir="ltr"
+              className="my-2 overflow-hidden rounded-lg border border-slate-200 bg-slate-100 text-left"
+            >
+              {block.language && (
+                <div className="border-b border-slate-200 px-3 py-1 font-mono text-[11px] font-semibold text-slate-500">
+                  {block.language}
+                </div>
+              )}
+              <pre className="overflow-x-auto px-3 py-2 font-mono text-xs text-slate-900 whitespace-pre">
+                {block.code}
+              </pre>
+            </div>
+          );
+        }
+        if (block.type === "table") {
+          return (
+            <div
+              key={idx}
+              className="my-2 overflow-x-auto rounded-lg border border-slate-200 bg-white"
+            >
+              <table className="w-full border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-slate-300 bg-slate-100">
+                    {block.headers.map((cellTokens, colIdx) => (
+                      <th
+                        key={colIdx}
+                        className="px-3 py-2 font-semibold text-slate-900 whitespace-nowrap"
+                        style={{ textAlign: block.alignments[colIdx] ?? "right" }}
+                      >
+                        {renderTokens(cellTokens)}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {block.rows.map((row, rIdx) => (
+                    <tr
+                      key={rIdx}
+                      className={rIdx > 0 ? "border-t border-slate-200" : undefined}
+                    >
+                      {row.map((cellTokens, colIdx) => (
+                        <td
+                          key={colIdx}
+                          className="px-3 py-2 align-top text-slate-800"
+                          style={{ textAlign: block.alignments[colIdx] ?? "right" }}
+                        >
+                          {renderTokens(cellTokens)}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          );
+        }
         return <p key={idx}>{renderTokens(block.tokens)}</p>;
       })}
     </div>

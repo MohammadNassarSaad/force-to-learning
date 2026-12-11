@@ -527,5 +527,19 @@ describe("screen and component smoke imports", () => {
       )
     );
     expect(explanationHtml).toContain("local-first");
+
+    const richMarkdownHtml = renderReactTree(
+      React.createElement(
+        ThemeProvider,
+        null,
+        React.createElement(InlineMarkdownText, {
+          text: "| المقياس | القيمة |\n| --- | ---: |\n| `LCP` | `1.32 s` |\n\n```python\nprint('ok')\n```",
+          variant: "translation"
+        })
+      )
+    );
+    expect(richMarkdownHtml).toContain("LCP");
+    expect(richMarkdownHtml).toContain("1.32 s");
+    expect(richMarkdownHtml).toContain("print('ok')");
   });
 });

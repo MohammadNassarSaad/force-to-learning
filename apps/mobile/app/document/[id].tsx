@@ -18,13 +18,22 @@ import {
   type ViewToken
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import type { HighlightColor, StudyItemKind } from "@force-to-learning/shared";
+import {
+  parsePlainTextTable,
+  type HighlightColor,
+  type StudyItemKind
+} from "@force-to-learning/shared";
 import { AppAlertModal, type AppAlertState } from "@/components/AppAlertModal";
 import { AppHeader } from "@/components/AppHeader";
-import { InlineMarkdownText } from "@/components/InlineMarkdownText";
+import { InlineMarkdownText, MONO_FONT_FAMILY } from "@/components/InlineMarkdownText";
 import { PinSvgIcon } from "@/components/PinSvgIcon";
 import { BookmarkSvgIcon } from "@/components/BookmarkSvgIcon";
 import { SegmentImageCard } from "@/components/SegmentImageCard";
+import {
+  AnnotatedSpansMobileText,
+  CodeSegmentMobileBlock,
+  TableSegmentMobileBlock
+} from "@/components/SegmentRichBlocks";
 import {
   createHighlightOffline,
   createStudyItemOffline,
@@ -1418,6 +1427,11 @@ export default function DocumentReaderScreen() {
             readyItems
           );
           const spans = buildAnnotatedSpans(item.enText, segHighlights, inlineTriggers);
+          const isCodeSegment = item.segmentType === "code";
+          const plainTextTable =
+            !isCodeSegment && item.segmentType === "text"
+              ? parsePlainTextTable(item.enText)
+              : null;
           const isExpanded = Boolean(expandedIds[item.id]);
           const isBookmarked = bookmark?.segmentId === item.id;
           const isSelectingThisSegment = inlineSelection?.segmentId === item.id;
@@ -1840,9 +1854,9 @@ export default function DocumentReaderScreen() {
                           styles.enText,
                           {
                             color: theme.textPrimary,
-                            fontFamily: fonts.enRegular,
-                            fontSize: 17.5 * scale,
-                            lineHeight: 28 * scale
+                            fontFamily: isCodeSegment ? MONO_FONT_FAMILY : fonts.enRegular,
+                            fontSize: (isCodeSegment ? 14 : 17.5) * scale,
+                            lineHeight: (isCodeSegment ? 22 : 28) * scale
                           }
                         ]}
                       >
@@ -2049,6 +2063,40 @@ export default function DocumentReaderScreen() {
                         </View>
                       )}
                     </View>
+                  ) : isCodeSegment ? (
+                    <CodeSegmentMobileBlock
+                      enText={item.enText}
+                      spans={spans}
+                      theme={theme}
+                      fonts={fonts}
+                      scale={scale}
+                      onPress={() => toggleSegmentExpanded(item.id)}
+                      onLongPress={() => {
+                        if (isArticleMode) {
+                          setSentenceMenuTarget({ segment: item, index });
+                        } else {
+                          enterWordSelectionForSegment(item);
+                        }
+                      }}
+                      onInspectStudyItem={(studyItem) => setActivePopupItem(studyItem)}
+                    />
+                  ) : plainTextTable ? (
+                    <TableSegmentMobileBlock
+                      table={plainTextTable}
+                      spans={spans}
+                      theme={theme}
+                      fonts={fonts}
+                      scale={scale}
+                      onPress={() => toggleSegmentExpanded(item.id)}
+                      onLongPress={() => {
+                        if (isArticleMode) {
+                          setSentenceMenuTarget({ segment: item, index });
+                        } else {
+                          enterWordSelectionForSegment(item);
+                        }
+                      }}
+                      onInspectStudyItem={(studyItem) => setActivePopupItem(studyItem)}
+                    />
                   ) : (
                     <Pressable
                       onPress={() => toggleSegmentExpanded(item.id)}
@@ -2071,36 +2119,12 @@ export default function DocumentReaderScreen() {
                           }
                         ]}
                       >
-                        {spans.map((span, idx) => {
-                          const bg = span.highlightColor
-                            ? theme.highlightBg[span.highlightColor] ?? theme.highlightBg.yellow
-                            : undefined;
-                          if (span.studyItem) {
-                            return (
-                              <Text
-                                key={idx}
-                                onPress={() => setActivePopupItem(span.studyItem)}
-                                style={[
-                                  styles.linkedTriggerBoldOnly,
-                                  { color: theme.studyTriggerText, fontFamily: fonts.enBold },
-                                  bg
-                                    ? {
-                                        backgroundColor: bg,
-                                        textDecorationLine: "underline"
-                                      }
-                                    : undefined
-                                ]}
-                              >
-                                {span.text}
-                              </Text>
-                            );
-                          }
-                          return (
-                            <Text key={idx} style={bg ? { backgroundColor: bg } : undefined}>
-                              {span.text}
-                            </Text>
-                          );
-                        })}
+                        <AnnotatedSpansMobileText
+                          spans={spans}
+                          theme={theme}
+                          boldFontFamily={fonts.enBold}
+                          onInspectStudyItem={(studyItem) => setActivePopupItem(studyItem)}
+                        />
                       </Text>
                     </Pressable>
                   )}
