@@ -1,0 +1,116 @@
+name: Build Windows Desktop (Tauri)
+
+on:
+  push:
+    branches: [main]
+    tags: ["desktop-v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      send_telegram:
+        description: "Send built Windows installer/binary to Telegram"
+        type: boolean
+        default: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build shared package and run checks
+        run: |
+          pnpm --filter @force-to-learning/shared build
+          pnpm -r typecheck
+          pnpm -r test
+
+  build-windows:
+    needs: verify
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/desktop-v')
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+
+      - name: Setup Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build artifacts
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "apps/desktop/src-tauri"
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build shared package
+        run: pnpm --filter @force-to-learning/shared build
+
+      - name: Build Tauri Windows installer and binary
+        working-directory: apps/desktop
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+          VITE_API_BASE_URL: ${{ secrets.VITE_API_BASE_URL }}
+        run: pnpm build
+
+      - name: Upload Windows installer and standalone binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: force-to-learning-windows-x64
+          path: |
+            apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe
+            apps/desktop/src-tauri/target/release/force-to-learning.exe
+          if-no-files-found: error
+
+      - name: Send Windows build to Telegram
+        if: ${{ (github.event_name == 'workflow_dispatch' && inputs.send_telegram) || startsWith(github.ref, 'refs/tags/desktop-v') }}
+        shell: pwsh
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          if (-not $env:TELEGRAM_BOT_TOKEN -or -not $env:TELEGRAM_CHAT_ID) {
+            Write-Host "Telegram secrets not configured; skipping Telegram upload."
+            exit 0
+          }
+
+          $files = @()
+          $files += Get-ChildItem -Path "apps/desktop/src-tauri/target/release/bundle/nsis" -Filter "*-setup.exe" -ErrorAction SilentlyContinue
+          $portable = Get-Item -Path "apps/desktop/src-tauri/target/release/force-to-learning.exe" -ErrorAction SilentlyContinue
+          if ($portable) { $files += $portable }
+
+          foreach ($file in $files) {
+            $sizeMb = [math]::Round($file.Length / 1MB, 2)
+            $caption = "Force to Learning - Windows Desktop ($($file.Name), ${sizeMb} MB)"
+            if ($file.Length -gt 50MB) {
+              Write-Warning "$($file.Name) exceeds Telegram 50MB limit ($sizeMb MB); download from GitHub Actions artifact."
+              continue
+            }
+            $uri = "https://api.telegram.org/bot$($env:TELEGRAM_BOT_TOKEN)/sendDocument"
+            curl.exe -fsS -F "chat_id=$($env:TELEGRAM_CHAT_ID)" -F "document=@$($file.FullName)" -F "caption=$caption" $uri | Out-Null
+            Write-Host "Sent $($file.Name) (${sizeMb} MB) to Telegram."
+          }
