@@ -17,8 +17,15 @@ export interface LocalDocument {
   folderId: string;
   slug: string;
   title: string;
-  docType: "article" | "book";
+  docType: "article" | "book" | "course";
   source: string | null;
+  coverImageUrl?: string | null;
+  author?: string | null;
+  description?: string | null;
+  publishedAt?: string | null;
+  level?: string | null;
+  tags?: string[];
+  metadata?: Record<string, unknown>;
   orderIndex: number;
   createdAt: string;
   updatedAt: string;

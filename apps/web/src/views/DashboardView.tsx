@@ -1,5 +1,9 @@
-import { Folder } from "lucide-react";
-import type { DashboardDocumentItem, LocalFolder } from "@/db/queries";
+import { ExternalLink, Folder, Info } from "lucide-react";
+import { CoverThumbnail } from "@/components/CoverThumbnail";
+import { DocumentInfoModal } from "@/components/DocumentInfoModal";
+import { getDocument, type DashboardDocumentItem, type LocalFolder } from "@/db/queries";
+import type { LocalDocument } from "@/db/dexie";
+import { useState } from "react";
 import { WEB_TRANSLATIONS } from "@/i18n/translations";
 import type { WebTheme } from "@/theme/tokens";
 import { hasArabicText, type AppLanguage } from "@/utils/auth-errors";
@@ -28,11 +32,22 @@ export function DashboardView({
   onOpenDocument: (documentId: string, options?: { targetSegmentId?: string }) => void;
 }) {
   const t = WEB_TRANSLATIONS[language];
+  const [infoTarget, setInfoTarget] = useState<{ doc: LocalDocument; folderTitle: string } | null>(
+    null
+  );
+
+  async function handleOpenInfo(e: React.MouseEvent, doc: DashboardDocumentItem) {
+    e.stopPropagation();
+    const full = await getDocument(doc.id);
+    if (full) {
+      setInfoTarget({ doc: full, folderTitle: doc.folderTitle });
+    }
+  }
 
   return (
-    <div className="mx-auto max-w-7xl space-y-7 p-6 lg:p-8">
+    <div className="mx-auto max-w-7xl space-y-8 p-6 lg:p-8">
       {/* Compact Offline Cache Stats */}
-      <section className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
+      <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         {[
           { label: t.stats.folders, value: stats.foldersCount },
           { label: t.stats.docs, value: stats.docsCount },
@@ -42,24 +57,24 @@ export function DashboardView({
         ].map((stat) => (
           <div
             key={stat.label}
-            className="rounded-xl border px-3.5 py-2.5"
+            className="rounded-xl border px-4 py-3"
             style={{
               backgroundColor: theme.surface,
               borderColor: theme.border,
               color: theme.textPrimary
             }}
           >
-            <div className="text-[11px] font-medium" style={{ color: theme.textMuted }}>
+            <div className="text-xs font-normal" style={{ color: theme.textMuted }}>
               {stat.label}
             </div>
-            <div className="mt-0.5 text-lg font-semibold font-mono">{stat.value}</div>
+            <div className="mt-1 text-xl font-medium font-mono tabular-nums">{stat.value}</div>
           </div>
         ))}
       </section>
 
-      {/* Dashboard Cards — Unified Mobile Card Design */}
-      <section className="space-y-3.5">
-        <h2 className="text-lg font-semibold" style={{ color: theme.textPrimary }}>
+      {/* Dashboard Cards */}
+      <section className="space-y-4">
+        <h2 className="text-lg font-medium" style={{ color: theme.textPrimary }}>
           {t.readingSection}
         </h2>
 
@@ -84,8 +99,11 @@ export function DashboardView({
                   ? Math.min(doc.totalSegments, doc.lastSegmentIndex + 1)
                   : 0;
               const isBook = doc.docType === "book";
-              const spineColor = isBook ? theme.accent : theme.borderStrong;
+              const isCourse = doc.docType === "course";
+              const docTypeLabel = isCourse ? t.course : isBook ? t.book : t.article;
+              const spineColor = isBook || isCourse ? theme.accent : theme.borderStrong;
               const isArabicTitle = hasArabicText(doc.title);
+              const isSourceUrl = doc.source ? /^https?:\/\//i.test(doc.source.trim()) : false;
 
               return (
                 <div
@@ -99,45 +117,105 @@ export function DashboardView({
                       onOpenDocument(doc.id);
                     }
                   }}
-                  className="flex cursor-pointer flex-col justify-between gap-2.5 rounded-2xl border p-4 text-start transition hover:shadow-md"
+                  className="flex cursor-pointer flex-col justify-between gap-3 rounded-2xl border p-4 text-start transition-colors duration-150"
                   style={{
                     backgroundColor: theme.surface,
                     borderColor: theme.border,
-                    borderInlineStartWidth: "4px",
+                    borderInlineStartWidth: "3px",
                     borderInlineStartColor: spineColor
                   }}
                 >
-                  <div className="space-y-1.5">
-                    <div className="text-xs font-semibold" style={{ color: theme.textMuted }}>
-                      {isBook ? t.book : t.article} •{" "}
+                  <div className="flex items-start gap-3">
+                    <CoverThumbnail
+                      coverImageUrl={doc.coverImageUrl}
+                      title={doc.title}
+                      docType={doc.docType}
+                      theme={theme}
+                      className="h-16 w-24"
+                    />
+                    <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="text-xs font-medium" style={{ color: theme.textMuted }}>
+                        {docTypeLabel} •{" "}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onOpenFolder(doc.folderId);
+                          }}
+                          className="hover:underline"
+                        >
+                          {doc.folderTitle}
+                        </button>
+                      </div>
                       <button
                         type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onOpenFolder(doc.folderId);
+                        onClick={(e) => void handleOpenInfo(e, doc)}
+                        title={t.docInfo.title}
+                        className="inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-xs font-medium transition-colors duration-150 hover:opacity-85"
+                        style={{
+                          backgroundColor: theme.surfaceElevated,
+                          borderColor: theme.borderStrong,
+                          color: theme.textSecondary
                         }}
-                        className="hover:underline"
                       >
-                        {doc.folderTitle}
+                        <Info className="h-3.5 w-3.5" strokeWidth={1.5} />
+                        <span>{t.docInfo.button}</span>
                       </button>
                     </div>
 
                     <h3
                       dir={isArabicTitle ? "rtl" : "ltr"}
-                      className="font-en-reading text-[17px] font-semibold leading-snug"
+                      className="font-en-reading text-[17px] font-medium leading-snug"
                       style={{
                         color: theme.textPrimary,
                         textAlign: isArabicTitle ? "right" : "left"
                       }}
                     >
-                      {doc.title}
+                      <bdi>{doc.title}</bdi>
                     </h3>
 
-                    {doc.source && (
-                      <p className="text-xs" style={{ color: theme.textMuted }}>
-                        {doc.source}
-                      </p>
+                    {(doc.author || doc.source) && (
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs" style={{ color: theme.textMuted }}>
+                        {doc.author && <bdi className="font-medium">{doc.author}</bdi>}
+                        {doc.author && doc.source && <span>•</span>}
+                        {doc.source &&
+                          (isSourceUrl ? (
+                            <a
+                              href={doc.source}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={(e) => e.stopPropagation()}
+                              dir="ltr"
+                              className="inline-flex max-w-full items-center gap-1 truncate underline transition-opacity duration-150 hover:opacity-80"
+                              style={{ color: theme.accentSoftText }}
+                            >
+                              <bdi dir="ltr" className="truncate">{doc.source}</bdi>
+                              <ExternalLink className="h-3 w-3 shrink-0" strokeWidth={1.5} />
+                            </a>
+                          ) : (
+                            <bdi className="truncate">{doc.source}</bdi>
+                          ))}
+                      </div>
                     )}
+
+                    {doc.tags.length > 0 && (
+                      <div className="flex flex-wrap gap-1 pt-1">
+                        {doc.tags.slice(0, 3).map((tag) => (
+                          <span
+                            key={tag}
+                            className="rounded-md px-2 py-1 text-xs font-normal"
+                            style={{
+                              backgroundColor: theme.surfaceMuted,
+                              color: theme.textMuted
+                            }}
+                          >
+                            <bdi dir="ltr">#{tag}</bdi>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    </div>
                   </div>
 
                   {/* Dual Progress Bars — Identical to Mobile */}
@@ -244,7 +322,7 @@ export function DashboardView({
             {t.noFolders}
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {folders.map((folder) => {
               const folderDocCount = documents.filter((d) => d.folderId === folder.id).length;
               return (
@@ -252,7 +330,7 @@ export function DashboardView({
                   key={folder.id}
                   type="button"
                   onClick={() => onOpenFolder(folder.id)}
-                  className="rounded-2xl border p-4 text-start transition hover:shadow-md"
+                  className="rounded-2xl border p-4 text-start transition-colors duration-150"
                   style={{
                     backgroundColor: theme.surface,
                     borderColor: theme.border,
@@ -260,20 +338,20 @@ export function DashboardView({
                   }}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2.5">
+                    <div className="flex items-center gap-3">
                       <span
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-xl"
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg"
                         style={{
                           backgroundColor: theme.accentSoftBg,
                           color: theme.accentSoftText
                         }}
                       >
-                        <Folder className="h-4 w-4" />
+                        <Folder className="h-4 w-4" strokeWidth={1.5} />
                       </span>
-                      <span className="font-semibold text-[15px]">{folder.title}</span>
+                      <span className="font-medium text-[15px]">{folder.title}</span>
                     </div>
                     <span
-                      className="rounded-full px-2 py-0.5 text-xs font-mono font-semibold"
+                      className="rounded-md px-2 py-1 text-xs font-mono font-medium tabular-nums"
                       style={{
                         backgroundColor: theme.surfaceElevated,
                         color: theme.textMuted
@@ -296,6 +374,15 @@ export function DashboardView({
           </div>
         )}
       </section>
+      {infoTarget && (
+        <DocumentInfoModal
+          document={infoTarget.doc}
+          folderTitle={infoTarget.folderTitle}
+          theme={theme}
+          language={language}
+          onClose={() => setInfoTarget(null)}
+        />
+      )}
     </div>
   );
 }

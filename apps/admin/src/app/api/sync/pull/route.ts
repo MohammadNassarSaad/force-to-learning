@@ -112,6 +112,12 @@ export async function POST(request: Request) {
       : s
   );
 
+  const pulledDocuments = (docsRes.data ?? []).map((doc) =>
+    doc.cover_image_url
+      ? { ...doc, cover_image_url: resolvePublicMediaUrl(doc.cover_image_url, request) }
+      : doc
+  );
+
   const pulledSegments = (segsRes.data ?? []).map((seg) =>
     seg.media_url ? { ...seg, media_url: resolvePublicMediaUrl(seg.media_url, request) } : seg
   );
@@ -119,7 +125,7 @@ export async function POST(request: Request) {
 
   return json({
     folders: foldersRes.data ?? [],
-    documents: docsRes.data ?? [],
+    documents: pulledDocuments,
     segments: pulledSegments,
     highlights: safeHighlights,
     study_items: safeStudyItems,

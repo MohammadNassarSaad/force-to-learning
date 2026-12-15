@@ -2,12 +2,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Bookmark,
   BookOpenText,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Circle,
   Copy,
   Eye,
   EyeOff,
+  GraduationCap,
   Highlighter,
+  Info,
   Languages,
   LayoutList,
   ListTree,
@@ -16,6 +20,7 @@ import {
   MoreHorizontal,
   Pin,
   PinOff,
+  PlayCircle,
   Search,
   SlidersHorizontal,
   Lightbulb,
@@ -28,8 +33,11 @@ import {
   type HighlightColor,
   type StudyItemKind
 } from "@force-to-learning/shared";
+import { CoverThumbnail } from "@/components/CoverThumbnail";
+import { DocumentInfoModal } from "@/components/DocumentInfoModal";
 import { InlineMarkdownText } from "@/components/InlineMarkdownText";
 import { OfflineImage } from "@/components/OfflineImage";
+import { VideoSegmentBlock } from "@/components/VideoSegmentBlock";
 import {
   AnnotatedSpansText,
   CodeSegmentBlock,
@@ -133,6 +141,8 @@ export function ReaderView({
   const [progress, setProgress] = useState<LocalReadingProgress | null>(null);
 
   const [showToc, setShowToc] = useState(true);
+  const [infoModalOpen, setInfoModalOpen] = useState(false);
+  const [curriculumOpen, setCurriculumOpen] = useState(true);
   const [showAllDetails, setShowAllDetails] = useState(false);
   const [isBarPinned, setIsBarPinned] = useState(true);
   const [displayMode, setDisplayMode] = useState<ReaderDisplayMode>("article");
@@ -373,6 +383,56 @@ export function ReaderView({
   }, [toast]);
 
   const outline = useMemo(() => buildDocumentOutline(segments), [segments]);
+
+  const courseLessons = useMemo(() => {
+    if (doc?.docType !== "course") return [];
+    const sectionItems = outline.tocItems.filter((item) => item.kind === "section");
+    const furthestIdx = progress?.furthestSegmentIndex ?? 0;
+    const maxPct = progress?.maxProgressPercent ?? 0;
+    return sectionItems.map((sec, idx) => {
+      const startIdx = sec.segmentIndex;
+      const endIdx = Math.min(segments.length - 1, sec.segmentIndex + Math.max(1, sec.childCount) - 1);
+      const slice = segments.slice(startIdx, endIdx + 1);
+      let words = 0;
+      let hasCode = false;
+      let hasImages = false;
+      let hasVideos = false;
+      for (const s of slice) {
+        if (s.segmentType === "code") hasCode = true;
+        else if (s.segmentType === "image") hasImages = true;
+        else if (s.segmentType === "video") hasVideos = true;
+        const trimmed = s.enText.trim();
+        if (trimmed) words += trimmed.split(/\s+/).length;
+      }
+      const status: "completed" | "in_progress" | "upcoming" =
+        maxPct >= 99 || (furthestIdx > 0 && furthestIdx >= endIdx)
+          ? "completed"
+          : furthestIdx > 0 && furthestIdx >= startIdx
+            ? "in_progress"
+            : "upcoming";
+      return {
+        index: idx,
+        title: sec.title,
+        subtitle: sec.subtitle,
+        segmentId: sec.segmentId,
+        startIdx,
+        endIdx,
+        segmentsCount: slice.length,
+        estimatedMinutes: Math.max(1, Math.round(words / 180)),
+        hasCode,
+        hasImages,
+        hasVideos,
+        status
+      };
+    });
+  }, [doc?.docType, outline.tocItems, segments, progress?.furthestSegmentIndex, progress?.maxProgressPercent]);
+
+  const currentLessonIdx = useMemo(() => {
+    if (courseLessons.length === 0) return -1;
+    const cur = progress?.lastSegmentIndex ?? 0;
+    const found = courseLessons.findIndex((l) => cur >= l.startIdx && cur <= l.endIdx);
+    return found >= 0 ? found : 0;
+  }, [courseLessons, progress?.lastSegmentIndex]);
 
   const highlightsBySegment = useMemo(() => {
     const map = new Map<string, LocalHighlight[]>();
@@ -1127,6 +1187,21 @@ export function ReaderView({
 
             <button
               type="button"
+              onClick={() => setInfoModalOpen(true)}
+              title={t.docInfo.title}
+              className="inline-flex items-center gap-1 rounded-lg border px-3 py-1 text-xs font-medium transition-colors duration-150 hover:opacity-85"
+              style={{
+                backgroundColor: theme.surfaceElevated,
+                borderColor: theme.borderStrong,
+                color: theme.textSecondary
+              }}
+            >
+              <Info className="h-3.5 w-3.5" strokeWidth={1.5} />
+              <span>{t.docInfo.button}</span>
+            </button>
+
+            <button
+              type="button"
               onClick={onToggleFullscreen}
               title={`${isFocusFullscreen ? r.exitFullscreen : r.enterFullscreen} (F)`}
               className="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold transition hover:opacity-85"
@@ -1145,7 +1220,21 @@ export function ReaderView({
             </button>
           </div>
 
-          <div className="hidden lg:flex items-center">
+          <div className="hidden lg:flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setInfoModalOpen(true)}
+              title={t.docInfo.title}
+              className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors duration-150 hover:opacity-85"
+              style={{
+                backgroundColor: theme.surfaceElevated,
+                borderColor: theme.borderStrong,
+                color: theme.textSecondary
+              }}
+            >
+              <Info className="h-3.5 w-3.5" strokeWidth={1.5} />
+              <span>{t.docInfo.button}</span>
+            </button>
             <div className="relative" ref={toolsMenuRef}>
               <button
                 type="button"
@@ -1479,6 +1568,180 @@ export function ReaderView({
               }`}
             >
               <div className="min-w-0 space-y-3">
+            {doc.docType === "course" && courseLessons.length > 0 && !searchQuery.trim() && (
+              <div
+                className="rounded-2xl border p-4 space-y-4"
+                style={{
+                  backgroundColor: theme.surface,
+                  borderColor: theme.borderStrong
+                }}
+              >
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="flex items-start gap-3 min-w-0 flex-1">
+                    <CoverThumbnail
+                      coverImageUrl={doc.coverImageUrl}
+                      title={doc.title}
+                      docType={doc.docType}
+                      theme={theme}
+                      className="h-16 w-24"
+                    />
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium"
+                          style={{ backgroundColor: theme.accentSoftBg, color: theme.accentSoftText }}
+                        >
+                          <GraduationCap className="h-3.5 w-3.5" strokeWidth={1.5} />
+                          <span>{t.course}</span>
+                        </span>
+                        <span className="text-xs font-medium tabular-nums" style={{ color: theme.textMuted }}>
+                          {t.courseUi.lessonsProgress(
+                            courseLessons.filter((l) => l.status === "completed").length,
+                            courseLessons.length
+                          )}
+                        </span>
+                      </div>
+                      <h2 className="font-en-reading text-base font-medium leading-snug" style={{ color: theme.textPrimary }}>
+                        <bdi>{doc.title}</bdi>
+                      </h2>
+                      {doc.description && (
+                        <p className="text-[13px] leading-relaxed line-clamp-2" style={{ color: theme.textSecondary }}>
+                          {doc.description}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setCurriculumOpen((v) => !v)}
+                    className="inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors duration-150 hover:opacity-85"
+                    style={{
+                      backgroundColor: theme.surfaceElevated,
+                      borderColor: theme.borderStrong,
+                      color: theme.textSecondary
+                    }}
+                  >
+                    {curriculumOpen ? (
+                      <ChevronUp className="h-3.5 w-3.5" strokeWidth={1.5} />
+                    ) : (
+                      <ChevronDown className="h-3.5 w-3.5" strokeWidth={1.5} />
+                    )}
+                    <span>{t.courseUi.curriculumTitle}</span>
+                  </button>
+                </div>
+
+                {/* Current Lesson Quick Stepper */}
+                {currentLessonIdx >= 0 && (
+                  <div
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2"
+                    style={{ backgroundColor: theme.surfaceElevated, borderColor: theme.border }}
+                  >
+                    <button
+                      type="button"
+                      disabled={currentLessonIdx <= 0}
+                      onClick={() => {
+                        const prev = courseLessons[currentLessonIdx - 1];
+                        if (prev) jumpToSegment(prev.segmentId, prev.startIdx);
+                      }}
+                      className="rounded-lg border px-3 py-1 text-xs font-medium transition-colors duration-150 hover:opacity-85 disabled:opacity-40"
+                      style={{
+                        backgroundColor: theme.surface,
+                        borderColor: theme.borderStrong,
+                        color: theme.textPrimary
+                      }}
+                    >
+                      {t.courseUi.prevLesson}
+                    </button>
+
+                    <div className="min-w-0 flex-1 text-center">
+                      <div className="text-xs font-medium tabular-nums" style={{ color: theme.accentSoftText }}>
+                        {t.courseUi.lessonIndicator(currentLessonIdx + 1, courseLessons.length)}
+                      </div>
+                      <div dir="ltr" className="truncate text-[13px] font-medium" style={{ color: theme.textPrimary }}>
+                        <bdi dir="ltr">{courseLessons[currentLessonIdx]?.title}</bdi>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={currentLessonIdx >= courseLessons.length - 1}
+                      onClick={() => {
+                        const next = courseLessons[currentLessonIdx + 1];
+                        if (next) jumpToSegment(next.segmentId, next.startIdx);
+                      }}
+                      className="rounded-lg border px-3 py-1 text-xs font-medium transition-colors duration-150 hover:opacity-85 disabled:opacity-40"
+                      style={{
+                        backgroundColor: theme.primaryBtnBg,
+                        borderColor: theme.primaryBtnBg,
+                        color: theme.primaryBtnText
+                      }}
+                    >
+                      {t.courseUi.nextLesson}
+                    </button>
+                  </div>
+                )}
+
+                {curriculumOpen && (
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {courseLessons.map((lesson) => {
+                      const isCurrent = lesson.index === currentLessonIdx;
+                      return (
+                        <button
+                          key={lesson.segmentId}
+                          type="button"
+                          onClick={() => jumpToSegment(lesson.segmentId, lesson.startIdx)}
+                          className="flex items-start gap-3 rounded-xl border p-3 text-start transition-colors duration-150 hover:opacity-90"
+                          style={{
+                            backgroundColor: isCurrent ? theme.accentSoftBg : theme.surfaceElevated,
+                            borderColor: isCurrent ? theme.accent : theme.border
+                          }}
+                        >
+                          <span className="mt-0.5 shrink-0">
+                            {lesson.status === "completed" ? (
+                              <CheckCircle2
+                                className="h-4 w-4"
+                                strokeWidth={1.5}
+                                style={{ color: theme.progressComplete }}
+                              />
+                            ) : lesson.status === "in_progress" || isCurrent ? (
+                              <PlayCircle
+                                className="h-4 w-4"
+                                strokeWidth={1.5}
+                                style={{ color: theme.accent }}
+                              />
+                            ) : (
+                              <Circle
+                                className="h-4 w-4"
+                                strokeWidth={1.5}
+                                style={{ color: theme.textMuted }}
+                              />
+                            )}
+                          </span>
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <div
+                              dir="ltr"
+                              className="truncate text-[13px] font-medium"
+                              style={{ color: theme.textPrimary, textAlign: "left" }}
+                            >
+                              <bdi dir="ltr">{lesson.title}</bdi>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2 text-xs tabular-nums" style={{ color: theme.textMuted }}>
+                              <span>{t.segmentCount(lesson.segmentsCount)}</span>
+                              <span>• {t.docInfo.minutesUnit(lesson.estimatedMinutes)}</span>
+                              {lesson.hasCode && <span>• Code</span>}
+                              {lesson.hasImages && <span>• Diagram</span>}
+                              {lesson.hasVideos && <span>• Video</span>}
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
             {segments.length > WINDOW_THRESHOLD && !searchQuery.trim() && (
               <div className="flex items-center justify-end text-[11px] font-mono" style={{ color: theme.textMuted }}>
                 {r.windowBadge(
@@ -1888,14 +2151,24 @@ export function ReaderView({
                           </div>
                         )}
 
-                        {seg.mediaUrl && (
-                          <OfflineImage
-                            mediaUrl={seg.mediaUrl}
-                            alt={seg.enText}
-                            theme={theme}
-                            offlineUnavailableText={r.imageOfflineUnavailable}
-                          />
-                        )}
+                        {seg.mediaUrl &&
+                          (seg.segmentType === "video" ? (
+                            <VideoSegmentBlock
+                              mediaUrl={seg.mediaUrl}
+                              title={seg.enText}
+                              theme={theme}
+                              videoBadgeLabel={t.courseUi.videoBadge}
+                              openVideoLabel={t.courseUi.openVideoLink}
+                              offlineNote={t.courseUi.videoOfflineNote}
+                            />
+                          ) : (
+                            <OfflineImage
+                              mediaUrl={seg.mediaUrl}
+                              alt={seg.enText}
+                              theme={theme}
+                              offlineUnavailableText={r.imageOfflineUnavailable}
+                            />
+                          ))}
 
                         {isSelectingThisSegment &&
                         !(
@@ -2911,6 +3184,16 @@ export function ReaderView({
           onOpenFolderTab(doc.folderId, kind as StudyItemKind);
         }}
       />
+
+      {/* Document Info Modal */}
+      {infoModalOpen && doc && (
+        <DocumentInfoModal
+          document={doc}
+          theme={theme}
+          language={language}
+          onClose={() => setInfoModalOpen(false)}
+        />
+      )}
 
       {/* Subtle Hover Translation Card */}
       {hoveredTranslation && (

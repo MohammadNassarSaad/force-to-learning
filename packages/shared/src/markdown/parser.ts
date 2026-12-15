@@ -20,6 +20,17 @@ import type {
   StudyItemsFrontmatter
 } from "./types.js";
 
+const tagsInputSchema = z
+  .union([z.array(z.string().trim().min(1)), z.string()])
+  .transform((val) =>
+    Array.isArray(val)
+      ? val.map((v) => v.trim()).filter(Boolean)
+      : val
+          .split(",")
+          .map((v) => v.trim())
+          .filter(Boolean)
+  );
+
 const documentFrontmatterSchema = z
   .object({
     type: z.literal("document"),
@@ -29,7 +40,18 @@ const documentFrontmatterSchema = z
     doc_type: docTypeSchema.optional(),
     mode: importModeSchema.default("create"),
     section: z.string().trim().min(1).optional(),
-    source: z.string().trim().min(1).optional()
+    source: z.string().trim().min(1).optional(),
+    cover_image_url: z.string().trim().min(1).optional(),
+    cover: z.string().trim().min(1).optional(),
+    author: z.string().trim().min(1).optional(),
+    description: z.string().trim().min(1).optional(),
+    published_at: z
+      .union([z.string().trim().min(1), z.date()])
+      .transform((v) => (v instanceof Date ? v.toISOString().slice(0, 10) : v))
+      .optional(),
+    level: z.string().trim().min(1).optional(),
+    tags: tagsInputSchema.optional(),
+    metadata: z.record(z.unknown()).optional()
   })
   .superRefine((val, ctx) => {
     if (val.mode !== "append") {
@@ -315,19 +337,19 @@ function parseSegmentBlock(
         line: block.startLine,
         blockIndex,
         field: "type",
-        message: `Segment #${blockIndex} has invalid type '${explicitTypeRaw}' (expected: text | image | code)`
+        message: `Segment #${blockIndex} has invalid type '${explicitTypeRaw}' (expected: text | image | code | video)`
       });
     } else {
       segmentType = parsedType.data;
     }
   }
 
-  if (segmentType === "image" && (!mediaUrl || mediaUrl.length === 0)) {
+  if ((segmentType === "image" || segmentType === "video") && (!mediaUrl || mediaUrl.length === 0)) {
     errors.push({
       line: block.startLine,
       blockIndex,
       field: "media",
-      message: `Segment #${blockIndex} with type 'image' is missing non-empty 'media:' URL`
+      message: `Segment #${blockIndex} with type '${segmentType}' is missing non-empty 'media:' URL`
     });
   }
 
@@ -551,7 +573,14 @@ export function parseDocumentMarkdown(input: string): ParseResult<ParsedDocument
     docType: fmParsed.data.doc_type,
     mode: fmParsed.data.mode,
     section: fmParsed.data.section,
-    source: fmParsed.data.source
+    source: fmParsed.data.source,
+    coverImageUrl: fmParsed.data.cover_image_url ?? fmParsed.data.cover,
+    author: fmParsed.data.author,
+    description: fmParsed.data.description,
+    publishedAt: fmParsed.data.published_at,
+    level: fmParsed.data.level,
+    tags: fmParsed.data.tags,
+    metadata: fmParsed.data.metadata
   };
 
   return {

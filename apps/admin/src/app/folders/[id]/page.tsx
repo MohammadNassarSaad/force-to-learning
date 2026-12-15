@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ArrowRight, BookOpen, FileText } from "lucide-react";
+import { ArrowRight, BookOpen, FileText, GraduationCap } from "lucide-react";
 import { InlineMarkdownText } from "@/components/InlineMarkdownText";
 
 interface FolderDetailResponse {
@@ -17,8 +17,11 @@ interface FolderDetailResponse {
     id: string;
     slug: string;
     title: string;
-    doc_type: "article" | "book";
+    doc_type: "article" | "book" | "course";
     source: string | null;
+    cover_image_url?: string | null;
+    author?: string | null;
+    tags?: string[];
     order_index: number;
   }>;
   study_items: Array<{
@@ -98,17 +101,35 @@ export default function FolderDetailPage() {
                 href={`/documents/${doc.id}`}
                 className="rounded-xl border border-slate-200 bg-white p-4 hover:border-slate-400 transition flex items-start gap-3"
               >
-                <span className="mt-0.5 rounded-lg bg-slate-100 p-2 text-slate-700">
-                  {doc.doc_type === "book" ? (
-                    <BookOpen className="h-5 w-5" />
-                  ) : (
-                    <FileText className="h-5 w-5" />
-                  )}
-                </span>
+                {doc.cover_image_url ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={doc.cover_image_url}
+                    alt={doc.title}
+                    className="h-14 w-20 shrink-0 rounded-lg object-cover border border-slate-200"
+                  />
+                ) : (
+                  <span className="mt-0.5 rounded-lg bg-slate-100 p-2 text-slate-700">
+                    {doc.doc_type === "book" ? (
+                      <BookOpen className="h-5 w-5" />
+                    ) : doc.doc_type === "course" ? (
+                      <GraduationCap className="h-5 w-5" />
+                    ) : (
+                      <FileText className="h-5 w-5" />
+                    )}
+                  </span>
+                )}
                 <div className="min-w-0 flex-1">
                   <div className="font-semibold text-slate-900">{doc.title}</div>
-                  <div className="text-xs text-slate-500 mt-1 flex items-center gap-2">
-                    <span className="rounded bg-slate-100 px-1.5 py-0.5">{doc.doc_type}</span>
+                  <div className="text-xs text-slate-500 mt-1 flex flex-wrap items-center gap-2">
+                    <span className="rounded bg-slate-100 px-1.5 py-0.5">
+                      {doc.doc_type === "book"
+                        ? "كتاب"
+                        : doc.doc_type === "course"
+                          ? "كورس"
+                          : "مقال"}
+                    </span>
+                    {doc.author && <span>{doc.author}</span>}
                     <span dir="ltr" className="font-mono">
                       {doc.slug}
                     </span>

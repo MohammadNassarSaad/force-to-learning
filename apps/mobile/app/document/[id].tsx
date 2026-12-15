@@ -5,6 +5,7 @@ import {
   Easing,
   FlatList,
   KeyboardAvoidingView,
+  Linking,
   Modal,
   Platform,
   Pressable,
@@ -25,6 +26,9 @@ import {
 } from "@force-to-learning/shared";
 import { AppAlertModal, type AppAlertState } from "@/components/AppAlertModal";
 import { AppHeader } from "@/components/AppHeader";
+import { CoverThumbnail } from "@/components/CoverThumbnail";
+import { DocTypeSvgIcon } from "@/components/DocTypeSvgIcon";
+import { DocumentInfoModal } from "@/components/DocumentInfoModal";
 import { InlineMarkdownText, MONO_FONT_FAMILY } from "@/components/InlineMarkdownText";
 import { PinSvgIcon } from "@/components/PinSvgIcon";
 import { BookmarkSvgIcon } from "@/components/BookmarkSvgIcon";
@@ -164,6 +168,8 @@ export default function DocumentReaderScreen() {
   } | null>(null);
 
   const [activePopupItem, setActivePopupItem] = useState<ReadyStudyTrigger | null>(null);
+  const [infoModalVisible, setInfoModalVisible] = useState(false);
+  const [curriculumOpen, setCurriculumOpen] = useState(true);
   const [inlineSelection, setInlineSelection] = useState<InlineSelectionState | null>(null);
   const [sentenceMenuTarget, setSentenceMenuTarget] = useState<{
     segment: SegmentRow;
@@ -804,6 +810,39 @@ export default function DocumentReaderScreen() {
     Object.values(collapsedSectionIndices).some(Boolean) ||
     Object.values(collapsedHeadingIds).some(Boolean);
 
+  const courseLessons = useMemo(() => {
+    if (doc?.docType !== "course") return [];
+    const sectionItems = outline.tocItems.filter((item) => item.kind === "section");
+    const furthestIdx = furthestPosition.segmentIndex ?? 0;
+    return sectionItems.map((sec, idx) => {
+      const startIdx = sec.segmentIndex;
+      const count = Math.max(1, sec.childCount);
+      const endIdx = Math.min(skeletons.length - 1, startIdx + count - 1);
+      const status: "completed" | "in_progress" | "upcoming" =
+        maxProgressPercent >= 99 || (furthestIdx > 0 && furthestIdx >= endIdx)
+          ? "completed"
+          : furthestIdx > 0 && furthestIdx >= startIdx
+            ? "in_progress"
+            : "upcoming";
+      return {
+        index: idx,
+        title: sec.title,
+        segmentId: sec.segmentId,
+        startIdx,
+        endIdx,
+        count,
+        status
+      };
+    });
+  }, [doc?.docType, outline.tocItems, skeletons.length, furthestPosition.segmentIndex, maxProgressPercent]);
+
+  const currentCourseLessonIdx = useMemo(() => {
+    if (courseLessons.length === 0) return -1;
+    const cur = visibleEntries[0]?.originalIndex ?? 0;
+    const found = courseLessons.findIndex((l) => cur >= l.startIdx && cur <= l.endIdx);
+    return found >= 0 ? found : 0;
+  }, [courseLessons, visibleEntries]);
+
   function handleJumpToTocItem(item: TocOutlineItem) {
     setTocModalVisible(false);
     if (item.segmentIndex > furthestPositionRef.current.segmentIndex) {
@@ -1269,6 +1308,22 @@ export default function DocumentReaderScreen() {
                 </Pressable>
 
                 <Pressable
+                  style={[
+                    styles.toggleAllBtn,
+                    {
+                      backgroundColor: theme.surfaceMuted,
+                      flexDirection: dir.row,
+                      alignItems: "center",
+                      justifyContent: "center"
+                    }
+                  ]}
+                  onPress={() => setInfoModalVisible(true)}
+                  hitSlop={6}
+                >
+                  <DocTypeSvgIcon kind="info" color={theme.textSecondary} size={14} />
+                </Pressable>
+
+                <Pressable
                   style={[styles.toggleAllBtn, { backgroundColor: theme.surfaceMuted }]}
                   onPress={toggleAllExpanded}
                 >
@@ -1338,30 +1393,229 @@ export default function DocumentReaderScreen() {
         onEndReached={handleLoadNextWindowBatch}
         onEndReachedThreshold={0.5}
         ListHeaderComponent={
-          windowStartIndex > 0 ? (
-            <Pressable
-              onPress={handleLoadPreviousWindowBatch}
-              style={[
-                styles.windowBatchBanner,
-                {
-                  backgroundColor: theme.surfaceElevated,
-                  borderColor: theme.borderStrong
-                }
-              ]}
-            >
-              <Text
+          <View style={{ gap: 10 }}>
+            {doc?.docType === "course" && courseLessons.length > 0 && windowStartIndex === 0 ? (
+              <View
+                style={{
+                  borderWidth: 1,
+                  borderColor: theme.borderStrong,
+                  backgroundColor: theme.surface,
+                  borderRadius: 12,
+                  padding: 16,
+                  gap: 12,
+                  marginBottom: 4
+                }}
+              >
+                <View style={{ flexDirection: dir.row, alignItems: "flex-start", gap: 12 }}>
+                  <CoverThumbnail
+                    coverImageUrl={doc.coverImageUrl}
+                    docType={doc.docType}
+                    width={80}
+                    height={56}
+                  />
+                  <View style={{ flex: 1, gap: 4 }}>
+                    <View style={{ flexDirection: dir.row, alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                      <View
+                        style={{
+                          flexDirection: dir.row,
+                          alignItems: "center",
+                          gap: 4,
+                          backgroundColor: theme.accentSoftBg,
+                          borderRadius: 6,
+                          paddingHorizontal: 8,
+                          paddingVertical: 4
+                        }}
+                      >
+                        <DocTypeSvgIcon kind="course" color={theme.accentSoftText} size={13} />
+                        <Text style={{ fontSize: 12, color: theme.accentSoftText, fontFamily: fonts.uiSemiBold }}>
+                          {t.dashboard.course}
+                        </Text>
+                      </View>
+                      <Text style={{ fontSize: 12, color: theme.textMuted, fontFamily: fonts.uiMedium }}>
+                        {t.courseUi.lessonsProgress(
+                          courseLessons.filter((l) => l.status === "completed").length,
+                          courseLessons.length
+                        )}
+                      </Text>
+                    </View>
+                    <Text
+                      style={{
+                        fontSize: 16,
+                        color: theme.textPrimary,
+                        fontFamily: fonts.enSemiBold,
+                        textAlign: "left"
+                      }}
+                    >
+                      {doc.title}
+                    </Text>
+                  </View>
+                </View>
+
+                {currentCourseLessonIdx >= 0 && (
+                  <View
+                    style={{
+                      flexDirection: dir.row,
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 8,
+                      borderWidth: 1,
+                      borderColor: theme.border,
+                      backgroundColor: theme.surfaceElevated,
+                      borderRadius: 8,
+                      paddingHorizontal: 12,
+                      paddingVertical: 8
+                    }}
+                  >
+                    <Pressable
+                      disabled={currentCourseLessonIdx <= 0}
+                      onPress={() => {
+                        const prev = courseLessons[currentCourseLessonIdx - 1];
+                        if (prev) scrollToSegmentIndex(prev.startIdx, true);
+                      }}
+                      style={{
+                        opacity: currentCourseLessonIdx <= 0 ? 0.4 : 1,
+                        borderRadius: 8,
+                        paddingHorizontal: 10,
+                        paddingVertical: 6,
+                        backgroundColor: theme.surfaceMuted
+                      }}
+                    >
+                      <Text style={{ fontSize: 12, color: theme.textPrimary, fontFamily: fonts.uiMedium }}>
+                        {t.courseUi.prevLesson}
+                      </Text>
+                    </Pressable>
+
+                    <View style={{ flex: 1, alignItems: "center" }}>
+                      <Text style={{ fontSize: 12, color: theme.accentSoftText, fontFamily: fonts.uiSemiBold }}>
+                        {t.courseUi.lessonIndicator(currentCourseLessonIdx + 1, courseLessons.length)}
+                      </Text>
+                      <Text
+                        numberOfLines={1}
+                        style={{ fontSize: 12, color: theme.textPrimary, fontFamily: fonts.enSemiBold }}
+                      >
+                        {courseLessons[currentCourseLessonIdx]?.title}
+                      </Text>
+                    </View>
+
+                    <Pressable
+                      disabled={currentCourseLessonIdx >= courseLessons.length - 1}
+                      onPress={() => {
+                        const next = courseLessons[currentCourseLessonIdx + 1];
+                        if (next) scrollToSegmentIndex(next.startIdx, true);
+                      }}
+                      style={{
+                        opacity: currentCourseLessonIdx >= courseLessons.length - 1 ? 0.4 : 1,
+                        borderRadius: 8,
+                        paddingHorizontal: 10,
+                        paddingVertical: 6,
+                        backgroundColor: theme.primaryBtnBg
+                      }}
+                    >
+                      <Text style={{ fontSize: 12, color: theme.primaryBtnText, fontFamily: fonts.uiMedium }}>
+                        {t.courseUi.nextLesson}
+                      </Text>
+                    </Pressable>
+                  </View>
+                )}
+
+                <Pressable
+                  onPress={() => setCurriculumOpen((v) => !v)}
+                  style={{
+                    flexDirection: dir.row,
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    paddingVertical: 4
+                  }}
+                >
+                  <Text style={{ fontSize: 13, color: theme.textSecondary, fontFamily: fonts.uiSemiBold }}>
+                    {t.courseUi.curriculumTitle}
+                  </Text>
+                  <Text style={{ fontSize: 12, color: theme.textMuted, fontFamily: fonts.uiMedium }}>
+                    {curriculumOpen ? "▾" : "▸"}
+                  </Text>
+                </Pressable>
+
+                {curriculumOpen && (
+                  <View style={{ gap: 8 }}>
+                    {courseLessons.map((lesson) => {
+                      const isCurrent = lesson.index === currentCourseLessonIdx;
+                      const iconKind =
+                        lesson.status === "completed"
+                          ? "check"
+                          : isCurrent || lesson.status === "in_progress"
+                            ? "play"
+                            : "circle";
+                      const iconColor =
+                        lesson.status === "completed"
+                          ? theme.progressComplete
+                          : isCurrent
+                            ? theme.accent
+                            : theme.textMuted;
+                      return (
+                        <Pressable
+                          key={lesson.segmentId}
+                          onPress={() => scrollToSegmentIndex(lesson.startIdx, true)}
+                          style={{
+                            flexDirection: "row",
+                            alignItems: "center",
+                            gap: 8,
+                            borderWidth: 1,
+                            borderColor: isCurrent ? theme.accent : theme.border,
+                            backgroundColor: isCurrent ? theme.accentSoftBg : theme.surfaceElevated,
+                            borderRadius: 8,
+                            paddingHorizontal: 12,
+                            paddingVertical: 8
+                          }}
+                        >
+                          <DocTypeSvgIcon kind={iconKind} color={iconColor} size={15} />
+                          <Text
+                            numberOfLines={1}
+                            style={{
+                              flex: 1,
+                              fontSize: 13,
+                              color: theme.textPrimary,
+                              fontFamily: fonts.enSemiBold,
+                              textAlign: "left"
+                            }}
+                          >
+                            {lesson.title}
+                          </Text>
+                          <Text style={{ fontSize: 12, color: theme.textMuted, fontFamily: fonts.uiRegular }}>
+                            {t.dashboard.segmentCount(lesson.count)}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                )}
+              </View>
+            ) : null}
+
+            {windowStartIndex > 0 ? (
+              <Pressable
+                onPress={handleLoadPreviousWindowBatch}
                 style={[
-                  styles.windowBatchText,
-                  { color: theme.accent, fontFamily: fonts.uiBold }
+                  styles.windowBatchBanner,
+                  {
+                    backgroundColor: theme.surfaceElevated,
+                    borderColor: theme.borderStrong
+                  }
                 ]}
               >
-                {t.reader.loadPreviousBatch(
-                  Math.max(1, windowStartIndex - WINDOW_STEP_SIZE + 1),
-                  windowStartIndex
-                )}
-              </Text>
-            </Pressable>
-          ) : null
+                <Text
+                  style={[
+                    styles.windowBatchText,
+                    { color: theme.accent, fontFamily: fonts.uiBold }
+                  ]}
+                >
+                  {t.reader.loadPreviousBatch(
+                    Math.max(1, windowStartIndex - WINDOW_STEP_SIZE + 1),
+                    windowStartIndex
+                  )}
+                </Text>
+              </Pressable>
+            ) : null}
+          </View>
         }
         ListFooterComponent={
           windowStartIndex + segments.length < skeletons.length ? (
@@ -1810,7 +2064,34 @@ export default function DocumentReaderScreen() {
                   )}
 
                   {item.mediaUrl ? (
-                    <SegmentImageCard mediaUrl={item.mediaUrl} caption={item.enText} />
+                    item.segmentType === "video" ? (
+                      <Pressable
+                        onPress={() => void Linking.openURL(item.mediaUrl!)}
+                        style={{
+                          borderWidth: 1,
+                          borderColor: theme.borderStrong,
+                          backgroundColor: theme.surfaceElevated,
+                          borderRadius: 8,
+                          padding: 12,
+                          gap: 4
+                        }}
+                      >
+                        <View style={{ flexDirection: dir.row, alignItems: "center", gap: 6 }}>
+                          <DocTypeSvgIcon kind="play" color={theme.accentSoftText} size={15} />
+                          <Text style={{ fontSize: 12, color: theme.accentSoftText, fontFamily: fonts.uiSemiBold }}>
+                            {t.courseUi.videoBadge}
+                          </Text>
+                        </View>
+                        <Text style={{ fontSize: 12, color: theme.accentSoftText, textDecorationLine: "underline" }}>
+                          {t.courseUi.openVideoLink}
+                        </Text>
+                        <Text style={{ fontSize: 12, color: theme.textMuted }}>
+                          {t.courseUi.videoOfflineNote}
+                        </Text>
+                      </Pressable>
+                    ) : (
+                      <SegmentImageCard mediaUrl={item.mediaUrl} caption={item.enText} />
+                    )
                   ) : null}
 
                   {isSelectingThisSegment ? (
@@ -3398,6 +3679,12 @@ export default function DocumentReaderScreen() {
           </Pressable>
         </Pressable>
       </Modal>
+
+      <DocumentInfoModal
+        documentId={id ?? null}
+        visible={infoModalVisible}
+        onClose={() => setInfoModalVisible(false)}
+      />
 
       <AppAlertModal
         alert={alertState}

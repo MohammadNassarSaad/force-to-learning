@@ -33,6 +33,13 @@ export function initializeDatabase(): void {
       title TEXT NOT NULL,
       doc_type TEXT NOT NULL,
       source TEXT,
+      cover_image_url TEXT,
+      author TEXT,
+      description TEXT,
+      published_at TEXT,
+      level TEXT,
+      tags TEXT NOT NULL DEFAULT '[]',
+      metadata TEXT NOT NULL DEFAULT '{}',
       order_index INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
@@ -127,7 +134,14 @@ export function initializeDatabase(): void {
     "ALTER TABLE segments ADD COLUMN is_heading INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE segments ADD COLUMN segment_type TEXT NOT NULL DEFAULT 'text'",
     "ALTER TABLE segments ADD COLUMN media_url TEXT",
-    "CREATE INDEX IF NOT EXISTS idx_segments_doc_heading ON segments(document_id, is_heading, order_index)"
+    "CREATE INDEX IF NOT EXISTS idx_segments_doc_heading ON segments(document_id, is_heading, order_index)",
+    "ALTER TABLE documents ADD COLUMN author TEXT",
+    "ALTER TABLE documents ADD COLUMN cover_image_url TEXT",
+    "ALTER TABLE documents ADD COLUMN description TEXT",
+    "ALTER TABLE documents ADD COLUMN published_at TEXT",
+    "ALTER TABLE documents ADD COLUMN level TEXT",
+    "ALTER TABLE documents ADD COLUMN tags TEXT NOT NULL DEFAULT '[]'",
+    "ALTER TABLE documents ADD COLUMN metadata TEXT NOT NULL DEFAULT '{}'"
   ];
   for (const stmt of progressCols) {
     try {

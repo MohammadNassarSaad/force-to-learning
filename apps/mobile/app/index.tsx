@@ -10,6 +10,9 @@ import {
 } from "react-native";
 import { AppAlertModal, type AppAlertState } from "@/components/AppAlertModal";
 import { AppHeader } from "@/components/AppHeader";
+import { CoverThumbnail } from "@/components/CoverThumbnail";
+import { DocTypeSvgIcon } from "@/components/DocTypeSvgIcon";
+import { DocumentInfoModal } from "@/components/DocumentInfoModal";
 import { LoginModal } from "@/components/LoginModal";
 import {
   getLastSyncedAt,
@@ -28,6 +31,7 @@ export default function DashboardScreen() {
   const router = useRouter();
   const { theme, fonts } = useAppTheme();
   const { t, dir } = useAppLanguage();
+  const [infoDoc, setInfoDoc] = useState<{ id: string; folderTitle: string } | null>(null);
 
   const [dashboardDocs, setDashboardDocs] = useState<DashboardDocumentItem[]>([]);
   const [folders, setFolders] = useState<ReturnType<typeof listFolders>>([]);
@@ -194,7 +198,13 @@ export default function DashboardScreen() {
                   ? Math.min(doc.totalSegments, doc.lastSegmentIndex + 1)
                   : 0;
               const isBook = doc.docType === "book";
-              const spineColor = isBook ? theme.accent : theme.borderStrong;
+              const isCourse = doc.docType === "course";
+              const docTypeLabel = isCourse
+                ? t.dashboard.course
+                : isBook
+                  ? t.dashboard.book
+                  : t.dashboard.article;
+              const spineColor = isBook || isCourse ? theme.accent : theme.borderStrong;
 
               return (
                 <Pressable
@@ -214,28 +224,86 @@ export default function DashboardScreen() {
                     })
                   }
                 >
-                  <Text
-                    style={[
-                      styles.dashMetaLine,
-                      {
-                        color: theme.textMuted,
-                        fontFamily: fonts.uiSemiBold,
-                        textAlign: dir.textAlign,
-                        writingDirection: dir.writingDirection
-                      }
-                    ]}
+                  <View
+                    style={{
+                      flexDirection: dir.row,
+                      alignItems: "flex-start",
+                      gap: 12
+                    }}
                   >
-                    {isBook ? t.dashboard.book : t.dashboard.article} • {doc.folderTitle}
-                  </Text>
+                    <CoverThumbnail
+                      coverImageUrl={doc.coverImageUrl}
+                      docType={doc.docType}
+                      width={78}
+                      height={58}
+                    />
+                    <View style={{ flex: 1, gap: 4 }}>
+                      <View
+                        style={{
+                          flexDirection: dir.row,
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: 8
+                        }}
+                      >
+                        <Text
+                          style={[
+                            styles.dashMetaLine,
+                            {
+                              flex: 1,
+                              color: theme.textMuted,
+                              fontFamily: fonts.uiSemiBold,
+                              textAlign: dir.textAlign,
+                              writingDirection: dir.writingDirection
+                            }
+                          ]}
+                        >
+                          {docTypeLabel} • {doc.folderTitle}
+                        </Text>
+                        <Pressable
+                          hitSlop={8}
+                          onPress={(e) => {
+                            e.stopPropagation();
+                            setInfoDoc({ id: doc.id, folderTitle: doc.folderTitle });
+                          }}
+                          style={{
+                            flexDirection: dir.row,
+                            alignItems: "center",
+                            gap: 4,
+                            borderRadius: 8,
+                            paddingHorizontal: 8,
+                            paddingVertical: 4,
+                            backgroundColor: theme.surfaceElevated,
+                            borderWidth: 1,
+                            borderColor: theme.border
+                          }}
+                        >
+                          <DocTypeSvgIcon kind="info" color={theme.textSecondary} size={13} />
+                          <Text
+                            style={{
+                              fontSize: 12,
+                              color: theme.textSecondary,
+                              fontFamily: fonts.uiMedium
+                            }}
+                          >
+                            {t.docInfo.button}
+                          </Text>
+                        </Pressable>
+                      </View>
 
-                  <Text style={[styles.dashTitle, { color: theme.textPrimary, fontFamily: fonts.enBold }]}>
-                    {doc.title}
-                  </Text>
-                  {doc.source ? (
-                    <Text style={[styles.dashSource, { color: theme.textMuted, fontFamily: fonts.uiRegular }]}>
-                      {doc.source}
-                    </Text>
-                  ) : null}
+                      <Text style={[styles.dashTitle, { color: theme.textPrimary, fontFamily: fonts.enBold }]}>
+                        {doc.title}
+                      </Text>
+                      {(doc.author || doc.source) ? (
+                        <Text
+                          numberOfLines={2}
+                          style={[styles.dashSource, { color: theme.textMuted, fontFamily: fonts.uiRegular }]}
+                        >
+                          {[doc.author, doc.source].filter(Boolean).join(" • ")}
+                        </Text>
+                      ) : null}
+                    </View>
+                  </View>
 
                   <View style={styles.progressSection}>
                     {/* Bar 1: Saved / Furthest Reached Progress (never decreases) */}
@@ -440,6 +508,13 @@ export default function DashboardScreen() {
           </View>
         )}
       </ScrollView>
+
+      <DocumentInfoModal
+        documentId={infoDoc?.id ?? null}
+        folderTitle={infoDoc?.folderTitle}
+        visible={!!infoDoc}
+        onClose={() => setInfoDoc(null)}
+      />
 
       <LoginModal
         visible={loginModalVisible}

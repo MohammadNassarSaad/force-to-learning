@@ -3,6 +3,9 @@ import { useCallback, useState } from "react";
 import { FlatList, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import type { StudyItemKind } from "@force-to-learning/shared";
 import { AppHeader } from "@/components/AppHeader";
+import { CoverThumbnail } from "@/components/CoverThumbnail";
+import { DocTypeSvgIcon } from "@/components/DocTypeSvgIcon";
+import { DocumentInfoModal } from "@/components/DocumentInfoModal";
 import { InlineMarkdownText } from "@/components/InlineMarkdownText";
 import {
   getFolder,
@@ -30,6 +33,7 @@ export default function FolderDetailScreen() {
   const { language, t, dir } = useAppLanguage();
 
   const [activeTab, setActiveTab] = useState<TabKey>(tab ?? "documents");
+  const [infoDocId, setInfoDocId] = useState<string | null>(null);
   const [folderTitle, setFolderTitle] = useState<string>(t.nav.folder);
   const [documents, setDocuments] = useState<DashboardDocumentItem[]>([]);
   const [studyItems, setStudyItems] = useState<FolderStudyItemRow[]>([]);
@@ -173,6 +177,12 @@ export default function FolderDetailScreen() {
           renderItem={({ item }) => {
             const reachedPct = item.maxProgressPercent;
             const hasAnyProgress = reachedPct > 0 || item.progressPercent > 0;
+            const docTypeLabel =
+              item.docType === "course"
+                ? t.dashboard.course
+                : item.docType === "book"
+                  ? t.dashboard.book
+                  : t.dashboard.article;
             return (
               <Pressable
                 style={[
@@ -183,36 +193,93 @@ export default function FolderDetailScreen() {
                   router.push({ pathname: "/document/[id]", params: { id: item.id, resume: "1" } })
                 }
               >
-                <Text
-                  style={[
-                    styles.docTitle,
-                    {
-                      color: theme.textPrimary,
-                      fontFamily: fonts.enBold,
-                      textAlign: hasArabicText(item.title) ? dir.textAlign : TEXT_ALIGN_LEFT,
-                      writingDirection: hasArabicText(item.title) ? "rtl" : "ltr"
-                    }
-                  ]}
+                <View
+                  style={{
+                    flexDirection: dir.row,
+                    alignItems: "flex-start",
+                    gap: 12
+                  }}
                 >
-                  {item.title}
-                </Text>
-                <Text
-                  style={[
-                    styles.docMeta,
-                    {
-                      color: theme.textMuted,
-                      fontFamily: fonts.uiRegular,
-                      textAlign: dir.textAlign,
-                      writingDirection: dir.writingDirection
-                    }
-                  ]}
-                >
-                  {item.docType === "book" ? t.dashboard.book : t.dashboard.article}
-                  {item.source ? ` • ${item.source}` : ""}
-                  {hasAnyProgress
-                    ? ` • ${t.reader.savedProgressLabel(reachedPct)} / ${t.reader.currentProgressLabel(item.progressPercent)}`
-                    : ""}
-                </Text>
+                  <CoverThumbnail
+                    coverImageUrl={item.coverImageUrl}
+                    docType={item.docType}
+                    width={72}
+                    height={54}
+                  />
+                  <View style={{ flex: 1, gap: 4 }}>
+                    <View
+                      style={{
+                        flexDirection: dir.row,
+                        alignItems: "flex-start",
+                        justifyContent: "space-between",
+                        gap: 8
+                      }}
+                    >
+                      <Text
+                        style={[
+                          styles.docTitle,
+                          {
+                            flex: 1,
+                            color: theme.textPrimary,
+                            fontFamily: fonts.enBold,
+                            textAlign: hasArabicText(item.title) ? dir.textAlign : TEXT_ALIGN_LEFT,
+                            writingDirection: hasArabicText(item.title) ? "rtl" : "ltr"
+                          }
+                        ]}
+                      >
+                        {item.title}
+                      </Text>
+                      <Pressable
+                        hitSlop={8}
+                        onPress={(e) => {
+                          e.stopPropagation();
+                          setInfoDocId(item.id);
+                        }}
+                        style={{
+                          flexDirection: dir.row,
+                          alignItems: "center",
+                          gap: 4,
+                          borderRadius: 8,
+                          paddingHorizontal: 8,
+                          paddingVertical: 4,
+                          backgroundColor: theme.surfaceElevated,
+                          borderWidth: 1,
+                          borderColor: theme.border
+                        }}
+                      >
+                        <DocTypeSvgIcon kind="info" color={theme.textSecondary} size={13} />
+                        <Text
+                          style={{
+                            fontSize: 12,
+                            color: theme.textSecondary,
+                            fontFamily: fonts.uiMedium
+                          }}
+                        >
+                          {t.docInfo.button}
+                        </Text>
+                      </Pressable>
+                    </View>
+                    <Text
+                      numberOfLines={2}
+                      style={[
+                        styles.docMeta,
+                        {
+                          color: theme.textMuted,
+                          fontFamily: fonts.uiRegular,
+                          textAlign: dir.textAlign,
+                          writingDirection: dir.writingDirection
+                        }
+                      ]}
+                    >
+                      {docTypeLabel}
+                      {item.author ? ` • ${item.author}` : ""}
+                      {item.source ? ` • ${item.source}` : ""}
+                      {hasAnyProgress
+                        ? ` • ${t.reader.savedProgressLabel(reachedPct)} / ${t.reader.currentProgressLabel(item.progressPercent)}`
+                        : ""}
+                    </Text>
+                  </View>
+                </View>
                 {hasAnyProgress && (
                   <View style={styles.folderBarsWrap}>
                     <View
@@ -455,6 +522,13 @@ export default function FolderDetailScreen() {
           }}
         />
       )}
+
+      <DocumentInfoModal
+        documentId={infoDocId}
+        folderTitle={folderTitle}
+        visible={!!infoDocId}
+        onClose={() => setInfoDocId(null)}
+      />
     </View>
   );
 }

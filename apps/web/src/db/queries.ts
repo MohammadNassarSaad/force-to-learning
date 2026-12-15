@@ -641,6 +641,16 @@ export async function applySyncPull(
             title: doc.title,
             docType: doc.doc_type,
             source: doc.source,
+            coverImageUrl: doc.cover_image_url ?? null,
+            author: doc.author ?? null,
+            description: doc.description ?? null,
+            publishedAt: doc.published_at ?? null,
+            level: doc.level ?? null,
+            tags: Array.isArray(doc.tags) ? doc.tags : [],
+            metadata:
+              doc.metadata && typeof doc.metadata === "object" && !Array.isArray(doc.metadata)
+                ? doc.metadata
+                : {},
             orderIndex: doc.order_index,
             createdAt: doc.created_at,
             updatedAt: doc.updated_at,
@@ -946,9 +956,19 @@ export interface DashboardDocumentItem {
   id: string;
   folderId: string;
   folderTitle: string;
+  slug: string;
   title: string;
   docType: string;
   source: string | null;
+  coverImageUrl: string | null;
+  author: string | null;
+  description: string | null;
+  publishedAt: string | null;
+  level: string | null;
+  tags: string[];
+  metadata: Record<string, unknown>;
+  createdAt: string;
+  updatedAt: string;
   totalSegments: number;
   lastSegmentId: string | null;
   lastSegmentIndex: number;
@@ -1004,9 +1024,22 @@ export async function listDashboardDocuments(
         id: d.id,
         folderId: d.folderId,
         folderTitle: folder.title,
+        slug: d.slug,
         title: d.title,
         docType: d.docType,
         source: d.source,
+        coverImageUrl: d.coverImageUrl ?? null,
+        author: d.author ?? null,
+        description: d.description ?? null,
+        publishedAt: d.publishedAt ?? null,
+        level: d.level ?? null,
+        tags: Array.isArray(d.tags) ? d.tags : [],
+        metadata:
+          d.metadata && typeof d.metadata === "object" && !Array.isArray(d.metadata)
+            ? d.metadata
+            : {},
+        createdAt: d.createdAt,
+        updatedAt: d.updatedAt,
         totalSegments,
         lastSegmentId: p?.lastSegmentId ?? null,
         lastSegmentIndex: reconciled.lastSegmentIndex,
@@ -1029,11 +1062,71 @@ export async function listDashboardDocuments(
       if (a.lastReadAt) return -1;
       if (b.lastReadAt) return 1;
       if (a.docType !== b.docType) {
-        return a.docType === "book" ? -1 : 1;
+        const rank = (t: string) => (t === "course" ? 0 : t === "book" ? 1 : 2);
+        return rank(a.docType) - rank(b.docType);
       }
       return b._createdAt.localeCompare(a._createdAt);
     })
     .map(({ _createdAt: _c, ...item }) => item);
+}
+
+export interface DocumentInfoStats {
+  totalSegments: number;
+  sectionsCount: number;
+  wordsCount: number;
+  estimatedMinutes: number;
+  imagesCount: number;
+  codeCount: number;
+  videosCount: number;
+  highlightsCount: number;
+  studyItemsCount: number;
+}
+
+export async function getDocumentInfoStats(
+  documentId: string,
+  db: ForceToLearningWebDB = webDb
+): Promise<DocumentInfoStats> {
+  const [segments, studyRows] = await Promise.all([
+    listSegmentsByDocument(documentId, db),
+    db.studyItems.where("documentId").equals(documentId).toArray()
+  ]);
+
+  const segIds = segments.map((s) => s.id);
+  const highlights =
+    segIds.length > 0
+      ? (await db.highlights.where("segmentId").anyOf(segIds).toArray()).filter(
+          (h) => h.deletedAt === null
+        )
+      : [];
+
+  const sectionSet = new Set<string>();
+  let wordsCount = 0;
+  let imagesCount = 0;
+  let codeCount = 0;
+  let videosCount = 0;
+
+  for (const seg of segments) {
+    if (seg.sectionTitle) sectionSet.add(seg.sectionTitle);
+    if (seg.segmentType === "image") imagesCount++;
+    else if (seg.segmentType === "code") codeCount++;
+    else if (seg.segmentType === "video") videosCount++;
+    const trimmed = seg.enText.trim();
+    if (trimmed) {
+      wordsCount += trimmed.split(/\s+/).length;
+    }
+  }
+
+  return {
+    totalSegments: segments.length,
+    sectionsCount: sectionSet.size,
+    wordsCount,
+    estimatedMinutes: Math.max(1, Math.round(wordsCount / 180)),
+    imagesCount,
+    codeCount,
+    videosCount,
+    highlightsCount: highlights.length,
+    studyItemsCount: studyRows.filter((s) => s.deletedAt === null).length
+  };
 }
 
 export async function getOfflineStats(db: ForceToLearningWebDB = webDb) {

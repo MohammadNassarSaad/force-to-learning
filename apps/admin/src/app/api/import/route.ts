@@ -80,6 +80,13 @@ export async function POST(request: Request) {
           title: frontmatter.title!,
           doc_type: frontmatter.docType!,
           source: frontmatter.source ?? null,
+          cover_image_url: frontmatter.coverImageUrl ?? null,
+          author: frontmatter.author ?? null,
+          description: frontmatter.description ?? null,
+          published_at: frontmatter.publishedAt ?? null,
+          level: frontmatter.level ?? null,
+          tags: frontmatter.tags ?? [],
+          metadata: frontmatter.metadata ?? {},
           order_index: count ?? 0
         })
         .select("*")
@@ -114,9 +121,24 @@ export async function POST(request: Request) {
 
       startOrderIndex = (maxSeg?.order_index ?? 0) + 1;
 
+      const appendDocPatch: Record<string, unknown> = {
+        updated_at: new Date().toISOString()
+      };
+      if (frontmatter.title !== undefined) appendDocPatch.title = frontmatter.title;
+      if (frontmatter.docType !== undefined) appendDocPatch.doc_type = frontmatter.docType;
+      if (frontmatter.source !== undefined) appendDocPatch.source = frontmatter.source;
+      if (frontmatter.coverImageUrl !== undefined)
+        appendDocPatch.cover_image_url = frontmatter.coverImageUrl;
+      if (frontmatter.author !== undefined) appendDocPatch.author = frontmatter.author;
+      if (frontmatter.description !== undefined) appendDocPatch.description = frontmatter.description;
+      if (frontmatter.publishedAt !== undefined) appendDocPatch.published_at = frontmatter.publishedAt;
+      if (frontmatter.level !== undefined) appendDocPatch.level = frontmatter.level;
+      if (frontmatter.tags !== undefined) appendDocPatch.tags = frontmatter.tags;
+      if (frontmatter.metadata !== undefined) appendDocPatch.metadata = frontmatter.metadata;
+
       await supabase
         .from("documents")
-        .update({ updated_at: new Date().toISOString() })
+        .update(appendDocPatch)
         .eq("id", documentId);
     } else {
       // replace
@@ -156,6 +178,13 @@ export async function POST(request: Request) {
             title: frontmatter.title ?? existingDoc.title,
             doc_type: frontmatter.docType ?? existingDoc.doc_type,
             source: frontmatter.source ?? existingDoc.source,
+            cover_image_url: frontmatter.coverImageUrl ?? existingDoc.cover_image_url ?? null,
+            author: frontmatter.author ?? existingDoc.author ?? null,
+            description: frontmatter.description ?? existingDoc.description ?? null,
+            published_at: frontmatter.publishedAt ?? existingDoc.published_at ?? null,
+            level: frontmatter.level ?? existingDoc.level ?? null,
+            tags: frontmatter.tags ?? existingDoc.tags ?? [],
+            metadata: frontmatter.metadata ?? existingDoc.metadata ?? {},
             updated_at: now
           })
           .eq("id", documentId);
@@ -168,6 +197,13 @@ export async function POST(request: Request) {
             title: frontmatter.title!,
             doc_type: frontmatter.docType!,
             source: frontmatter.source ?? null,
+            cover_image_url: frontmatter.coverImageUrl ?? null,
+            author: frontmatter.author ?? null,
+            description: frontmatter.description ?? null,
+            published_at: frontmatter.publishedAt ?? null,
+            level: frontmatter.level ?? null,
+            tags: frontmatter.tags ?? [],
+            metadata: frontmatter.metadata ?? {},
             order_index: 0
           })
           .select("*")

@@ -177,8 +177,14 @@ export async function runSync(): Promise<SyncResult> {
 
     applySyncPull(pullParsed, { commitWatermark: !hasMore });
 
+    for (const doc of pullParsed.documents) {
+      if (!doc.deleted_at && doc.cover_image_url) {
+        pulledMediaUrls.push(doc.cover_image_url);
+      }
+    }
+
     for (const seg of pullParsed.segments) {
-      if (!seg.deleted_at && seg.media_url) {
+      if (!seg.deleted_at && seg.segment_type !== "video" && seg.media_url) {
         pulledMediaUrls.push(seg.media_url);
       }
     }

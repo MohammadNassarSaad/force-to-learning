@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { isoTimestampSchema, slugSchema, syncTimestampsSchema, uuidSchema } from "./common.js";
 
-export const DOC_TYPES = ["article", "book"] as const;
+export const DOC_TYPES = ["article", "book", "course"] as const;
 export const docTypeSchema = z.enum(DOC_TYPES);
 export type DocType = z.infer<typeof docTypeSchema>;
 
@@ -9,7 +9,7 @@ export const IMPORT_MODES = ["create", "append", "replace"] as const;
 export const importModeSchema = z.enum(IMPORT_MODES);
 export type ImportMode = z.infer<typeof importModeSchema>;
 
-export const SEGMENT_TYPES = ["text", "image", "code"] as const;
+export const SEGMENT_TYPES = ["text", "image", "code", "video"] as const;
 export const segmentTypeSchema = z.enum(SEGMENT_TYPES);
 export type SegmentType = z.infer<typeof segmentTypeSchema>;
 
@@ -45,6 +45,13 @@ export const documentSchema = z
     title: z.string().min(1),
     doc_type: docTypeSchema,
     source: z.string().nullable(),
+    cover_image_url: z.string().nullable().optional(),
+    author: z.string().nullable().optional(),
+    description: z.string().nullable().optional(),
+    published_at: z.string().nullable().optional(),
+    level: z.string().nullable().optional(),
+    tags: z.array(z.string()).optional(),
+    metadata: z.record(z.unknown()).optional(),
     order_index: z.number().int().min(0)
   })
   .merge(syncTimestampsSchema);

@@ -1,9 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
-import { Search, Trash2 } from "lucide-react";
+import { ExternalLink, Info, Search, Trash2 } from "lucide-react";
 import type { StudyItemKind } from "@force-to-learning/shared";
+import { CoverThumbnail } from "@/components/CoverThumbnail";
+import { DocumentInfoModal } from "@/components/DocumentInfoModal";
 import { InlineMarkdownText } from "@/components/InlineMarkdownText";
+import type { LocalDocument } from "@/db/dexie";
 import {
   deleteStudyItemOffline,
+  getDocument,
   getFolder,
   listDashboardDocuments,
   listStudyItemsByFolderAndKind,
@@ -42,6 +46,13 @@ export function FolderView({
   const [explanations, setExplanations] = useState<FolderStudyItemRow[]>([]);
   const [examples, setExamples] = useState<FolderStudyItemRow[]>([]);
   const [saved, setSaved] = useState<FolderStudyItemRow[]>([]);
+  const [infoTarget, setInfoTarget] = useState<LocalDocument | null>(null);
+
+  async function handleOpenInfo(e: React.MouseEvent, docId: string) {
+    e.stopPropagation();
+    const full = await getDocument(docId);
+    if (full) setInfoTarget(full);
+  }
 
   useEffect(() => {
     setActiveTab(initialTab);
@@ -141,7 +152,7 @@ export function FolderView({
 
   return (
     <div className="mx-auto max-w-7xl space-y-5 p-6 lg:p-8">
-      {/* Segmented Pill Tabs + Search — Clean & Unified */}
+      {/* Segmented Tabs + Search */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-3" style={{ borderColor: theme.border }}>
         <div className="flex flex-wrap gap-2">
           {tabs.map((tab) => {
@@ -151,7 +162,7 @@ export function FolderView({
                 key={tab.key}
                 type="button"
                 onClick={() => setActiveTab(tab.key)}
-                className="inline-flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-semibold transition"
+                className="inline-flex items-center gap-2 rounded-lg border px-4 py-2 text-xs font-medium transition-colors duration-150"
                 style={{
                   backgroundColor: isActive ? theme.primaryBtnBg : theme.surfaceElevated,
                   borderColor: isActive ? theme.primaryBtnBg : theme.borderStrong,
@@ -160,7 +171,7 @@ export function FolderView({
               >
                 <span>{tab.label}</span>
                 <span
-                  className="rounded-full px-2 py-0.5 text-[11px] font-mono"
+                  className="rounded-md px-2 py-0.5 text-xs font-mono tabular-nums"
                   style={{
                     backgroundColor: isActive
                       ? "rgba(128,128,128,0.24)"
@@ -178,6 +189,7 @@ export function FolderView({
         <div className="relative w-full sm:w-64">
           <Search
             className="pointer-events-none absolute inset-y-0 start-3 my-auto h-4 w-4"
+            strokeWidth={1.5}
             style={{ color: theme.textMuted }}
           />
           <input
@@ -185,7 +197,7 @@ export function FolderView({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={t.folder.searchPlaceholder}
-            className="w-full rounded-xl border py-2 ps-9 pe-3 text-xs outline-none focus:ring-2"
+            className="w-full rounded-lg border py-2 ps-9 pe-3 text-xs outline-none focus:ring-2"
             style={{
               backgroundColor: theme.surface,
               borderColor: theme.borderStrong,
@@ -209,42 +221,121 @@ export function FolderView({
             {t.folder.emptyDocs}
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             {filteredDocuments.map((doc) => {
               const isBook = doc.docType === "book";
+              const isCourse = doc.docType === "course";
+              const docTypeLabel = isCourse ? t.course : isBook ? t.book : t.article;
               const isArabicTitle = hasArabicText(doc.title);
               const reachedPct = doc.maxProgressPercent;
               const hasAnyProgress = reachedPct > 0 || doc.progressPercent > 0;
+              const isSourceUrl = doc.source ? /^https?:\/\//i.test(doc.source.trim()) : false;
 
               return (
-                <button
+                <div
                   key={doc.id}
-                  type="button"
+                  role="button"
+                  tabIndex={0}
                   onClick={() => onOpenDocument(doc.id)}
-                  className="flex flex-col justify-between gap-2.5 rounded-2xl border p-4 text-start transition hover:shadow-md"
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      onOpenDocument(doc.id);
+                    }
+                  }}
+                  className="flex cursor-pointer flex-col justify-between gap-3 rounded-2xl border p-4 text-start transition-colors duration-150"
                   style={{
                     backgroundColor: theme.surface,
                     borderColor: theme.border
                   }}
                 >
-                  <div className="space-y-1.5">
-                    <h3
-                      dir={isArabicTitle ? "rtl" : "ltr"}
-                      className="font-en-reading text-[17px] font-semibold"
-                      style={{
-                        color: theme.textPrimary,
-                        textAlign: isArabicTitle ? "right" : "left"
-                      }}
-                    >
-                      {doc.title}
-                    </h3>
-                    <p className="text-xs" style={{ color: theme.textMuted }}>
-                      {isBook ? t.book : t.article}
-                      {doc.source ? ` • ${doc.source}` : ""}
-                      {hasAnyProgress
-                        ? ` • ${t.savedReachedProgress(reachedPct)} / ${doc.progressPercent}%`
-                        : ""}
-                    </p>
+                  <div className="flex items-start gap-3">
+                    <CoverThumbnail
+                      coverImageUrl={doc.coverImageUrl}
+                      title={doc.title}
+                      docType={doc.docType}
+                      theme={theme}
+                      className="h-16 w-24"
+                    />
+                    <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex items-start justify-between gap-2">
+                      <h3
+                        dir={isArabicTitle ? "rtl" : "ltr"}
+                        className="font-en-reading text-[17px] font-medium"
+                        style={{
+                          color: theme.textPrimary,
+                          textAlign: isArabicTitle ? "right" : "left"
+                        }}
+                      >
+                        <bdi>{doc.title}</bdi>
+                      </h3>
+                      <button
+                        type="button"
+                        onClick={(e) => void handleOpenInfo(e, doc.id)}
+                        title={t.docInfo.title}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-lg border px-2 py-1 text-xs font-medium transition-colors duration-150 hover:opacity-85"
+                        style={{
+                          backgroundColor: theme.surfaceElevated,
+                          borderColor: theme.borderStrong,
+                          color: theme.textSecondary
+                        }}
+                      >
+                        <Info className="h-3.5 w-3.5" strokeWidth={1.5} />
+                        <span>{t.docInfo.button}</span>
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs" style={{ color: theme.textMuted }}>
+                      <span className="font-medium">{docTypeLabel}</span>
+                      {doc.author && (
+                        <>
+                          <span>•</span>
+                          <bdi>{doc.author}</bdi>
+                        </>
+                      )}
+                      {doc.source && (
+                        <>
+                          <span>•</span>
+                          {isSourceUrl ? (
+                            <a
+                              href={doc.source}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={(e) => e.stopPropagation()}
+                              dir="ltr"
+                              className="inline-flex max-w-full items-center gap-1 truncate underline transition-opacity duration-150 hover:opacity-80"
+                              style={{ color: theme.accentSoftText }}
+                            >
+                              <bdi dir="ltr" className="truncate">{doc.source}</bdi>
+                              <ExternalLink className="h-3 w-3 shrink-0" strokeWidth={1.5} />
+                            </a>
+                          ) : (
+                            <bdi className="truncate">{doc.source}</bdi>
+                          )}
+                        </>
+                      )}
+                      {hasAnyProgress && (
+                        <span className="tabular-nums">
+                          {` • ${t.savedReachedProgress(reachedPct)} / ${doc.progressPercent}%`}
+                        </span>
+                      )}
+                    </div>
+                    {doc.tags.length > 0 && (
+                      <div className="flex flex-wrap gap-1 pt-1">
+                        {doc.tags.slice(0, 3).map((tag) => (
+                          <span
+                            key={tag}
+                            className="rounded-md px-2 py-1 text-xs font-normal"
+                            style={{
+                              backgroundColor: theme.surfaceMuted,
+                              color: theme.textMuted
+                            }}
+                          >
+                            <bdi dir="ltr">#{tag}</bdi>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    </div>
                   </div>
 
                   {hasAnyProgress && (
@@ -278,7 +369,7 @@ export function FolderView({
                       </div>
                     </div>
                   )}
-                </button>
+                </div>
               );
             })}
           </div>
@@ -437,6 +528,15 @@ export function FolderView({
             );
           })}
         </div>
+      )}
+      {infoTarget && (
+        <DocumentInfoModal
+          document={infoTarget}
+          folderTitle={folder?.title}
+          theme={theme}
+          language={language}
+          onClose={() => setInfoTarget(null)}
+        />
       )}
     </div>
   );

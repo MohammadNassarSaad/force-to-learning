@@ -727,6 +727,12 @@ export function applySyncPull(
       if (doc.deleted_at) {
         db.delete(documentsSqlite).where(eq(documentsSqlite.id, doc.id)).run();
       } else {
+        const docTagsJson = JSON.stringify(Array.isArray(doc.tags) ? doc.tags : []);
+        const docMetaJson = JSON.stringify(
+          doc.metadata && typeof doc.metadata === "object" && !Array.isArray(doc.metadata)
+            ? doc.metadata
+            : {}
+        );
         db.insert(documentsSqlite)
           .values({
             id: doc.id,
@@ -735,6 +741,13 @@ export function applySyncPull(
             title: doc.title,
             docType: doc.doc_type,
             source: doc.source,
+            coverImageUrl: doc.cover_image_url ?? null,
+            author: doc.author ?? null,
+            description: doc.description ?? null,
+            publishedAt: doc.published_at ?? null,
+            level: doc.level ?? null,
+            tags: docTagsJson,
+            metadata: docMetaJson,
             orderIndex: doc.order_index,
             createdAt: doc.created_at,
             updatedAt: doc.updated_at,
@@ -748,6 +761,13 @@ export function applySyncPull(
               title: doc.title,
               docType: doc.doc_type,
               source: doc.source,
+              coverImageUrl: doc.cover_image_url ?? null,
+              author: doc.author ?? null,
+              description: doc.description ?? null,
+              publishedAt: doc.published_at ?? null,
+              level: doc.level ?? null,
+              tags: docTagsJson,
+              metadata: docMetaJson,
               orderIndex: doc.order_index,
               updatedAt: doc.updated_at,
               deletedAt: null
@@ -1006,9 +1026,19 @@ export interface DashboardDocumentItem {
   id: string;
   folderId: string;
   folderTitle: string;
+  slug: string;
   title: string;
   docType: string;
   source: string | null;
+  coverImageUrl: string | null;
+  author: string | null;
+  description: string | null;
+  publishedAt: string | null;
+  level: string | null;
+  tags: string[];
+  metadata: Record<string, unknown>;
+  createdAt: string;
+  updatedAt: string;
   totalSegments: number;
   lastSegmentId: string | null;
   lastSegmentIndex: number;
@@ -1021,6 +1051,80 @@ export interface DashboardDocumentItem {
   bookmarkSegmentId: string | null;
   bookmarkSegmentIndex: number | null;
   lastReadAt: string | null;
+}
+
+export function parseDocumentTags(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+export function parseDocumentMetadata(raw: string | null | undefined): Record<string, unknown> {
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+export interface DocumentInfoStats {
+  totalSegments: number;
+  sectionsCount: number;
+  wordsCount: number;
+  estimatedMinutes: number;
+  imagesCount: number;
+  codeCount: number;
+  videosCount: number;
+  highlightsCount: number;
+  studyItemsCount: number;
+}
+
+export function getDocumentInfoStats(documentId: string): DocumentInfoStats {
+  const segments = listSegmentsByDocument(documentId);
+  const segIds = segments.map((s) => s.id);
+  const highlights = listHighlightsBySegmentIds(segIds);
+  const studyItems = db
+    .select({ id: studyItemsSqlite.id })
+    .from(studyItemsSqlite)
+    .where(and(eq(studyItemsSqlite.documentId, documentId), isNull(studyItemsSqlite.deletedAt)))
+    .all();
+
+  const sectionSet = new Set<string>();
+  let wordsCount = 0;
+  let imagesCount = 0;
+  let codeCount = 0;
+  let videosCount = 0;
+
+  for (const seg of segments) {
+    if (seg.sectionTitle) sectionSet.add(seg.sectionTitle);
+    if (seg.segmentType === "image") imagesCount++;
+    else if (seg.segmentType === "code") codeCount++;
+    else if (seg.segmentType === "video") videosCount++;
+    const trimmed = seg.enText.trim();
+    if (trimmed) {
+      wordsCount += trimmed.split(/\s+/).length;
+    }
+  }
+
+  return {
+    totalSegments: segments.length,
+    sectionsCount: sectionSet.size,
+    wordsCount,
+    estimatedMinutes: Math.max(1, Math.round(wordsCount / 180)),
+    imagesCount,
+    codeCount,
+    videosCount,
+    highlightsCount: highlights.length,
+    studyItemsCount: studyItems.length
+  };
 }
 
 export function getReadingProgress(documentId: string) {
@@ -1161,11 +1265,20 @@ export function listDashboardDocuments(): DashboardDocumentItem[] {
       id: documentsSqlite.id,
       folderId: documentsSqlite.folderId,
       folderTitle: foldersSqlite.title,
+      slug: documentsSqlite.slug,
       title: documentsSqlite.title,
       docType: documentsSqlite.docType,
       source: documentsSqlite.source,
+      coverImageUrl: documentsSqlite.coverImageUrl,
+      author: documentsSqlite.author,
+      description: documentsSqlite.description,
+      publishedAt: documentsSqlite.publishedAt,
+      level: documentsSqlite.level,
+      tags: documentsSqlite.tags,
+      metadata: documentsSqlite.metadata,
       orderIndex: documentsSqlite.orderIndex,
       createdAt: documentsSqlite.createdAt,
+      updatedAt: documentsSqlite.updatedAt,
       lastSegmentId: readingProgressSqlite.lastSegmentId,
       lastSegmentIndex: readingProgressSqlite.lastSegmentIndex,
       scrollOffset: readingProgressSqlite.scrollOffset,
@@ -1215,9 +1328,19 @@ export function listDashboardDocuments(): DashboardDocumentItem[] {
         id: d.id,
         folderId: d.folderId,
         folderTitle: d.folderTitle,
+        slug: d.slug,
         title: d.title,
         docType: d.docType,
         source: d.source,
+        coverImageUrl: d.coverImageUrl ?? null,
+        author: d.author ?? null,
+        description: d.description ?? null,
+        publishedAt: d.publishedAt ?? null,
+        level: d.level ?? null,
+        tags: parseDocumentTags(d.tags),
+        metadata: parseDocumentMetadata(d.metadata),
+        createdAt: d.createdAt,
+        updatedAt: d.updatedAt,
         totalSegments,
         lastSegmentId: d.lastSegmentId ?? null,
         lastSegmentIndex: reconciled.lastSegmentIndex,
@@ -1241,7 +1364,8 @@ export function listDashboardDocuments(): DashboardDocumentItem[] {
       if (a.lastReadAt) return -1;
       if (b.lastReadAt) return 1;
       if (a.docType !== b.docType) {
-        return a.docType === "book" ? -1 : 1;
+        const rank = (t: string) => (t === "course" ? 0 : t === "book" ? 1 : 2);
+        return rank(a.docType) - rank(b.docType);
       }
       return b._createdAt.localeCompare(a._createdAt);
     })

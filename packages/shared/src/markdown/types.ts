@@ -9,6 +9,13 @@ export interface DocumentFrontmatter {
   mode: ImportMode;
   section?: string;
   source?: string;
+  coverImageUrl?: string;
+  author?: string;
+  description?: string;
+  publishedAt?: string;
+  level?: string;
+  tags?: string[];
+  metadata?: Record<string, unknown>;
 }
 
 export interface ParsedSegment {

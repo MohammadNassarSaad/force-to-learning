@@ -82,6 +82,8 @@ vi.mock("../client", () => ({
       CREATE TABLE IF NOT EXISTS documents (
         id TEXT PRIMARY KEY NOT NULL, folder_id TEXT NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
         slug TEXT NOT NULL, title TEXT NOT NULL, doc_type TEXT NOT NULL, source TEXT,
+        cover_image_url TEXT, author TEXT, description TEXT, published_at TEXT, level TEXT,
+        tags TEXT NOT NULL DEFAULT '[]', metadata TEXT NOT NULL DEFAULT '{}',
         order_index INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT
       );
       CREATE TABLE IF NOT EXISTS segments (
