@@ -173,12 +173,9 @@ export const TRANSLATIONS = {
       tocCollapseAll: "طي الكل",
       tocSegmentNum: (num: number) => `#${num}`,
       tocSubItemsCount: (count: number) => `${count} فقرة`,
-      loadPreviousBatch: (from: number, to: number) =>
-        `▴ تحميل الدفعة السابقة من الكتاب (الفقرات ${from} – ${to})`,
-      loadNextBatch: (from: number, to: number) =>
-        `▾ تحميل الدفعة التالية من الكتاب (الفقرات ${from} – ${to})`,
-      windowRangeBadge: (from: number, to: number, total: number) =>
-        `الفقرات ${from}–${to} من ${total}`,
+      prevPage: "السابق",
+      nextPage: "التالي",
+      pageIndicator: (current: number, total: number) => `صفحة ${current} من ${total}`,
       figureBadge: "شكل / صورة",
       tapToZoomImage: "اضغط للتكبير",
       imageOfflineUnavailable: "تعذر تحميل الصورة محلياً بدون اتصال",
@@ -364,12 +361,9 @@ export const TRANSLATIONS = {
       tocCollapseAll: "Fold All",
       tocSegmentNum: (num: number) => `#${num}`,
       tocSubItemsCount: (count: number) => `${count} segs`,
-      loadPreviousBatch: (from: number, to: number) =>
-        `▴ Load previous batch (segments ${from} – ${to})`,
-      loadNextBatch: (from: number, to: number) =>
-        `▾ Load next batch (segments ${from} – ${to})`,
-      windowRangeBadge: (from: number, to: number, total: number) =>
-        `Segments ${from}–${to} of ${total}`,
+      prevPage: "Previous",
+      nextPage: "Next",
+      pageIndicator: (current: number, total: number) => `Page ${current} of ${total}`,
       figureBadge: "Figure",
       tapToZoomImage: "Tap to zoom",
       imageOfflineUnavailable: "Image unavailable offline",

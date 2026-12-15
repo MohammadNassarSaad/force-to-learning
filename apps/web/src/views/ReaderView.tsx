@@ -4,6 +4,8 @@ import {
   BookOpenText,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   Circle,
   Copy,
@@ -29,6 +31,8 @@ import {
   X
 } from "lucide-react";
 import {
+  computeReaderPages,
+  findPageIndexForSegment,
   parsePlainTextTable,
   type HighlightColor,
   type StudyItemKind
@@ -87,8 +91,6 @@ import {
 } from "@/utils/segment-heading";
 import { computeNextWordSelection, tokenizeTextWithOffsets } from "@/utils/text-selection";
 
-const WINDOW_SIZE = 120;
-const WINDOW_THRESHOLD = 220;
 const HIGHLIGHT_COLORS: HighlightColor[] = ["yellow", "green", "blue", "pink", "purple"];
 
 interface WordRange {
@@ -168,7 +170,7 @@ export function ReaderView({
   const [collapsedHeadings, setCollapsedHeadings] = useState<Record<string, boolean>>({});
   const [searchQuery, setSearchQuery] = useState("");
   const [desktopSearchOpen, setDesktopSearchOpen] = useState(false);
-  const [windowStart, setWindowStart] = useState(0);
+  const [currentPageIdx, setCurrentPageIdx] = useState(0);
 
   // Unified selection state (works for both mouse-drag & word-tap mode)
   const [inlineSelection, setInlineSelection] = useState<InlineSelectionState | null>(null);
@@ -259,9 +261,8 @@ export function ReaderView({
       if (initialSegId) {
         const idx = segs.findIndex((s) => s.id === initialSegId);
         if (idx >= 0) {
-          if (segs.length > WINDOW_THRESHOLD) {
-            setWindowStart(Math.max(0, idx - Math.floor(WINDOW_SIZE / 3)));
-          }
+          const pages = computeReaderPages(segs, { docType: loadedDoc.docType });
+          setCurrentPageIdx(findPageIndexForSegment(pages, idx));
           pendingJumpSegmentIdRef.current = initialSegId;
         }
       }
@@ -272,7 +273,7 @@ export function ReaderView({
   useEffect(() => {
     didInitialScrollRef.current = false;
     pendingJumpSegmentIdRef.current = targetSegmentId ?? null;
-    setWindowStart(0);
+    setCurrentPageIdx(0);
     setSearchQuery("");
     setDesktopSearchOpen(false);
     setInlineSelection(null);
@@ -427,12 +428,30 @@ export function ReaderView({
     });
   }, [doc?.docType, outline.tocItems, segments, progress?.furthestSegmentIndex, progress?.maxProgressPercent]);
 
+  const readerPages = useMemo(
+    () => computeReaderPages(segments, { docType: doc?.docType }),
+    [segments, doc?.docType]
+  );
+
+  const safePageIdx =
+    readerPages.length > 0 ? Math.max(0, Math.min(currentPageIdx, readerPages.length - 1)) : 0;
+  const activePage = readerPages[safePageIdx] ?? null;
+
   const currentLessonIdx = useMemo(() => {
     if (courseLessons.length === 0) return -1;
+    if (!searchQuery.trim() && readerPages.length === courseLessons.length) {
+      return Math.min(safePageIdx, courseLessons.length - 1);
+    }
     const cur = progress?.lastSegmentIndex ?? 0;
     const found = courseLessons.findIndex((l) => cur >= l.startIdx && cur <= l.endIdx);
     return found >= 0 ? found : 0;
-  }, [courseLessons, progress?.lastSegmentIndex]);
+  }, [
+    courseLessons,
+    progress?.lastSegmentIndex,
+    searchQuery,
+    readerPages.length,
+    safePageIdx
+  ]);
 
   const highlightsBySegment = useMemo(() => {
     const map = new Map<string, LocalHighlight[]>();
@@ -485,12 +504,15 @@ export function ReaderView({
       outline.headingFoldCountMap
     );
 
-    if (segments.length <= WINDOW_THRESHOLD) {
+    if (!activePage) {
       return allVisible;
     }
 
-    const safeStart = Math.max(0, Math.min(windowStart, Math.max(0, allVisible.length - 1)));
-    return allVisible.slice(safeStart, safeStart + WINDOW_SIZE);
+    return allVisible.filter(
+      (entry) =>
+        entry.originalIndex >= activePage.startIndex &&
+        entry.originalIndex <= activePage.endIndex
+    );
   }, [
     segments,
     searchQuery,
@@ -498,26 +520,7 @@ export function ReaderView({
     collapsedHeadings,
     outline.sectionFoldCountMap,
     outline.headingFoldCountMap,
-    windowStart
-  ]);
-
-  const totalAllVisible = useMemo(() => {
-    if (searchQuery.trim() || segments.length <= WINDOW_THRESHOLD) return visibleEntries.length;
-    return buildVisibleSegmentEntries(
-      segments,
-      collapsedSections,
-      collapsedHeadings,
-      outline.sectionFoldCountMap,
-      outline.headingFoldCountMap
-    ).length;
-  }, [
-    searchQuery,
-    segments,
-    collapsedSections,
-    collapsedHeadings,
-    outline.sectionFoldCountMap,
-    outline.headingFoldCountMap,
-    visibleEntries.length
+    activePage
   ]);
 
   useEffect(() => {
@@ -530,13 +533,29 @@ export function ReaderView({
     }
   }, [visibleEntries]);
 
+  function goToPage(targetIdx: number) {
+    if (readerPages.length === 0) return;
+    const clamped = Math.max(0, Math.min(targetIdx, readerPages.length - 1));
+    const targetPage = readerPages[clamped];
+    if (!targetPage) return;
+    programmaticScrollUntilRef.current = Date.now() + 900;
+    setCollapsedSections({});
+    setCollapsedHeadings({});
+    setSearchQuery("");
+    setCurrentPageIdx(clamped);
+    pendingJumpSegmentIdRef.current = null;
+    setTimeout(() => {
+      scrollContainerRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+    }, 30);
+  }
+
   function jumpToSegment(segmentId: string, originalIndex: number) {
     programmaticScrollUntilRef.current = Date.now() + 900;
     setCollapsedSections({});
     setCollapsedHeadings({});
     setSearchQuery("");
-    if (segments.length > WINDOW_THRESHOLD) {
-      setWindowStart(Math.max(0, originalIndex - Math.floor(WINDOW_SIZE / 4)));
+    if (readerPages.length > 0) {
+      setCurrentPageIdx(findPageIndexForSegment(readerPages, originalIndex));
     }
     pendingJumpSegmentIdRef.current = segmentId;
     setTimeout(() => {
@@ -997,6 +1016,152 @@ export function ReaderView({
 
   const showReaderBar = !chromeHidden || isBarPinned;
   const isArticleMode = displayMode === "article";
+
+  function renderPageStepper(mode: "course" | "document", position: "top" | "bottom") {
+    const isRtl = language === "ar";
+    const PrevIcon = isRtl ? ChevronRight : ChevronLeft;
+    const NextIcon = isRtl ? ChevronLeft : ChevronRight;
+
+    if (mode === "course") {
+      if (currentLessonIdx < 0) return null;
+      const prevLesson = courseLessons[currentLessonIdx - 1];
+      const nextLesson = courseLessons[currentLessonIdx + 1];
+      const isBottom = position === "bottom";
+      return (
+        <div
+          className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 ${
+            isBottom ? "py-3" : "py-2"
+          }`}
+          style={{
+            backgroundColor: isBottom ? theme.surface : theme.surfaceElevated,
+            borderColor: isBottom ? theme.borderStrong : theme.border
+          }}
+        >
+          <button
+            type="button"
+            disabled={currentLessonIdx <= 0}
+            onClick={() => {
+              if (!prevLesson) return;
+              if (readerPages.length === courseLessons.length) {
+                goToPage(currentLessonIdx - 1);
+              } else {
+                jumpToSegment(prevLesson.segmentId, prevLesson.startIdx);
+              }
+            }}
+            className="inline-flex max-w-[38%] items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors duration-150 hover:opacity-85 disabled:opacity-40"
+            style={{
+              backgroundColor: theme.surfaceElevated,
+              borderColor: theme.borderStrong,
+              color: theme.textPrimary
+            }}
+          >
+            <PrevIcon className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+            <span className="truncate">{t.courseUi.prevLesson}</span>
+          </button>
+
+          <div className="min-w-0 flex-1 text-center">
+            <div className="text-xs font-medium tabular-nums" style={{ color: theme.accentSoftText }}>
+              {t.courseUi.lessonIndicator(currentLessonIdx + 1, courseLessons.length)}
+            </div>
+            <div dir="ltr" className="truncate text-[13px] font-medium" style={{ color: theme.textPrimary }}>
+              <bdi dir="ltr">{courseLessons[currentLessonIdx]?.title}</bdi>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={currentLessonIdx >= courseLessons.length - 1}
+            onClick={() => {
+              if (!nextLesson) return;
+              if (readerPages.length === courseLessons.length) {
+                goToPage(currentLessonIdx + 1);
+              } else {
+                jumpToSegment(nextLesson.segmentId, nextLesson.startIdx);
+              }
+            }}
+            className="inline-flex max-w-[38%] items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors duration-150 hover:opacity-85 disabled:opacity-40"
+            style={{
+              backgroundColor: theme.primaryBtnBg,
+              borderColor: theme.primaryBtnBg,
+              color: theme.primaryBtnText
+            }}
+          >
+            <span className="truncate">
+              {isBottom && nextLesson?.title
+                ? `${t.courseUi.nextLesson}: ${nextLesson.title}`
+                : t.courseUi.nextLesson}
+            </span>
+            <NextIcon className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+          </button>
+        </div>
+      );
+    }
+
+    if (doc?.docType === "course" || readerPages.length <= 1 || searchQuery.trim()) {
+      return null;
+    }
+
+    const prevPage = readerPages[safePageIdx - 1];
+    const nextPage = readerPages[safePageIdx + 1];
+    const isBottom = position === "bottom";
+
+    return (
+      <div
+        className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 ${
+          isBottom ? "py-3" : "py-2"
+        }`}
+        style={{
+          backgroundColor: theme.surface,
+          borderColor: theme.borderStrong
+        }}
+      >
+        <button
+          type="button"
+          disabled={safePageIdx <= 0}
+          onClick={() => goToPage(safePageIdx - 1)}
+          className="inline-flex max-w-[38%] items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors duration-150 hover:opacity-85 disabled:opacity-40"
+          style={{
+            backgroundColor: theme.surfaceElevated,
+            borderColor: theme.borderStrong,
+            color: theme.textPrimary
+          }}
+        >
+          <PrevIcon className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+          <span className="truncate">
+            {isBottom && prevPage?.title ? `${r.prevPage}: ${prevPage.title}` : r.prevPage}
+          </span>
+        </button>
+
+        <div className="min-w-0 flex-1 text-center">
+          <div className="text-xs font-medium tabular-nums" style={{ color: theme.accentSoftText }}>
+            {r.pageIndicator(safePageIdx + 1, readerPages.length)}
+          </div>
+          {activePage?.title && (
+            <div dir="ltr" className="truncate text-[13px] font-medium" style={{ color: theme.textPrimary }}>
+              <bdi dir="ltr">{activePage.title}</bdi>
+            </div>
+          )}
+        </div>
+
+        <button
+          type="button"
+          disabled={safePageIdx >= readerPages.length - 1}
+          onClick={() => goToPage(safePageIdx + 1)}
+          className="inline-flex max-w-[38%] items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors duration-150 hover:opacity-85 disabled:opacity-40"
+          style={{
+            backgroundColor: theme.primaryBtnBg,
+            borderColor: theme.primaryBtnBg,
+            color: theme.primaryBtnText
+          }}
+        >
+          <span className="truncate">
+            {isBottom && nextPage?.title ? `${r.nextPage}: ${nextPage.title}` : r.nextPage}
+          </span>
+          <NextIcon className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="relative flex h-full flex-col overflow-hidden">
@@ -1632,55 +1797,7 @@ export function ReaderView({
                 </div>
 
                 {/* Current Lesson Quick Stepper */}
-                {currentLessonIdx >= 0 && (
-                  <div
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2"
-                    style={{ backgroundColor: theme.surfaceElevated, borderColor: theme.border }}
-                  >
-                    <button
-                      type="button"
-                      disabled={currentLessonIdx <= 0}
-                      onClick={() => {
-                        const prev = courseLessons[currentLessonIdx - 1];
-                        if (prev) jumpToSegment(prev.segmentId, prev.startIdx);
-                      }}
-                      className="rounded-lg border px-3 py-1 text-xs font-medium transition-colors duration-150 hover:opacity-85 disabled:opacity-40"
-                      style={{
-                        backgroundColor: theme.surface,
-                        borderColor: theme.borderStrong,
-                        color: theme.textPrimary
-                      }}
-                    >
-                      {t.courseUi.prevLesson}
-                    </button>
-
-                    <div className="min-w-0 flex-1 text-center">
-                      <div className="text-xs font-medium tabular-nums" style={{ color: theme.accentSoftText }}>
-                        {t.courseUi.lessonIndicator(currentLessonIdx + 1, courseLessons.length)}
-                      </div>
-                      <div dir="ltr" className="truncate text-[13px] font-medium" style={{ color: theme.textPrimary }}>
-                        <bdi dir="ltr">{courseLessons[currentLessonIdx]?.title}</bdi>
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      disabled={currentLessonIdx >= courseLessons.length - 1}
-                      onClick={() => {
-                        const next = courseLessons[currentLessonIdx + 1];
-                        if (next) jumpToSegment(next.segmentId, next.startIdx);
-                      }}
-                      className="rounded-lg border px-3 py-1 text-xs font-medium transition-colors duration-150 hover:opacity-85 disabled:opacity-40"
-                      style={{
-                        backgroundColor: theme.primaryBtnBg,
-                        borderColor: theme.primaryBtnBg,
-                        color: theme.primaryBtnText
-                      }}
-                    >
-                      {t.courseUi.nextLesson}
-                    </button>
-                  </div>
-                )}
+                {renderPageStepper("course", "top")}
 
                 {curriculumOpen && (
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -1690,7 +1807,13 @@ export function ReaderView({
                         <button
                           key={lesson.segmentId}
                           type="button"
-                          onClick={() => jumpToSegment(lesson.segmentId, lesson.startIdx)}
+                          onClick={() => {
+                            if (readerPages.length === courseLessons.length) {
+                              goToPage(lesson.index);
+                            } else {
+                              jumpToSegment(lesson.segmentId, lesson.startIdx);
+                            }
+                          }}
                           className="flex items-start gap-3 rounded-xl border p-3 text-start transition-colors duration-150 hover:opacity-90"
                           style={{
                             backgroundColor: isCurrent ? theme.accentSoftBg : theme.surfaceElevated,
@@ -1742,30 +1865,7 @@ export function ReaderView({
               </div>
             )}
 
-            {segments.length > WINDOW_THRESHOLD && !searchQuery.trim() && (
-              <div className="flex items-center justify-end text-[11px] font-mono" style={{ color: theme.textMuted }}>
-                {r.windowBadge(
-                  windowStart + 1,
-                  Math.min(windowStart + visibleEntries.length, totalAllVisible),
-                  totalAllVisible
-                )}
-              </div>
-            )}
-
-            {segments.length > WINDOW_THRESHOLD && !searchQuery.trim() && windowStart > 0 && (
-              <button
-                type="button"
-                onClick={() => setWindowStart((s) => Math.max(0, s - WINDOW_SIZE))}
-                className="w-full rounded-xl border py-2.5 text-xs font-semibold transition hover:opacity-85"
-                style={{
-                  backgroundColor: theme.surface,
-                  borderColor: theme.borderStrong,
-                  color: theme.accentSoftText
-                }}
-              >
-                {r.loadPrevBatch(Math.max(1, windowStart - WINDOW_SIZE + 1), windowStart)}
-              </button>
-            )}
+            {renderPageStepper("document", "top")}
 
             {visibleEntries.map((entry) => {
               const seg = entry.segment;
@@ -2680,25 +2780,9 @@ export function ReaderView({
               );
             })}
 
-            {segments.length > WINDOW_THRESHOLD &&
-              !searchQuery.trim() &&
-              windowStart + WINDOW_SIZE < totalAllVisible && (
-                <button
-                  type="button"
-                  onClick={() => setWindowStart((s) => s + WINDOW_SIZE)}
-                  className="w-full rounded-xl border py-2.5 text-xs font-semibold transition hover:opacity-85"
-                  style={{
-                    backgroundColor: theme.surface,
-                    borderColor: theme.borderStrong,
-                    color: theme.accentSoftText
-                  }}
-                >
-                  {r.loadNextBatch(
-                    windowStart + WINDOW_SIZE + 1,
-                    Math.min(windowStart + WINDOW_SIZE * 2, totalAllVisible)
-                  )}
-                </button>
-              )}
+            {doc.docType === "course" && courseLessons.length > 0 && !searchQuery.trim()
+              ? renderPageStepper("course", "bottom")
+              : renderPageStepper("document", "bottom")}
               </div>
             </div>
           </div>

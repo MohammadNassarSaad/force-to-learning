@@ -7,7 +7,9 @@ export type VectorIconKind =
   | "info"
   | "check"
   | "play"
-  | "circle";
+  | "circle"
+  | "chevron-left"
+  | "chevron-right";
 
 /** Lucide-style 1.5-stroke vector icons replacing emoji/glyph fallbacks on mobile. */
 export function DocTypeSvgIcon({
@@ -103,6 +105,34 @@ export function DocTypeSvgIcon({
     return (
       <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
         <Circle cx={12} cy={12} r={10} stroke={color} strokeWidth={1.5} />
+      </Svg>
+    );
+  }
+
+  if (kind === "chevron-left") {
+    return (
+      <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+        <Path
+          d="m15 18-6-6 6-6"
+          stroke={color}
+          strokeWidth={1.75}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </Svg>
+    );
+  }
+
+  if (kind === "chevron-right") {
+    return (
+      <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+        <Path
+          d="m9 18 6-6-6-6"
+          stroke={color}
+          strokeWidth={1.75}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
       </Svg>
     );
   }

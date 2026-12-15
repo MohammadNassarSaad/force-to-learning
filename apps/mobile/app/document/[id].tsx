@@ -20,8 +20,11 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
+  computeReaderPages,
+  findPageIndexForSegment,
   parsePlainTextTable,
   type HighlightColor,
+  type ReaderPage,
   type StudyItemKind
 } from "@force-to-learning/shared";
 import { AppAlertModal, type AppAlertState } from "@/components/AppAlertModal";
@@ -98,9 +101,6 @@ import {
 type SegmentRow = ReturnType<typeof listSegmentsWindowByDocument>[number];
 type VisibleEntry = VisibleSegmentEntry<SegmentRow>;
 
-const INITIAL_WINDOW_SIZE = 160;
-const WINDOW_STEP_SIZE = 100;
-
 interface InlineSelectionState {
   segmentId: string;
   enText: string;
@@ -127,6 +127,7 @@ export default function DocumentReaderScreen() {
   const [doc, setDoc] = useState<ReturnType<typeof getDocument>>(undefined);
   const [skeletons, setSkeletons] = useState<SegmentSkeletonRow[]>([]);
   const [windowStartIndex, setWindowStartIndex] = useState(0);
+  const [currentPageIdx, setCurrentPageIdx] = useState(0);
   const [segments, setSegments] = useState<SegmentRow[]>([]);
   const [highlights, setHighlights] = useState<ReturnType<typeof listHighlightsByDocument>>(
     []
@@ -189,9 +190,10 @@ export default function DocumentReaderScreen() {
   const flatListRef = useRef<FlatList<VisibleEntry> | null>(null);
   const skeletonsRef = useRef<SegmentSkeletonRow[]>([]);
   const segmentsRef = useRef<SegmentRow[]>([]);
+  const readerPagesRef = useRef<ReaderPage[]>([]);
+  const currentPageIdxRef = useRef(0);
   const windowRangeRef = useRef<{ start: number; end: number }>({ start: 0, end: 0 });
   const visibleEntriesRef = useRef<VisibleEntry[]>([]);
-  const isFetchingMoreRef = useRef(false);
   const hasRestoredScrollRef = useRef(false);
   const lastScrollYRef = useRef(0);
   const lastChromeToggleAtRef = useRef(0);
@@ -228,6 +230,12 @@ export default function DocumentReaderScreen() {
     offset: 0,
     dirty: false
   });
+
+  const readerPages = useMemo(
+    () => computeReaderPages(skeletons, { docType: doc?.docType }),
+    [skeletons, doc?.docType]
+  );
+  readerPagesRef.current = readerPages;
 
   const outline = useMemo(() => buildDocumentOutline(skeletons), [skeletons]);
 
@@ -336,86 +344,86 @@ export default function DocumentReaderScreen() {
     }, 350);
   }, [persistScrollNow]);
 
-  const loadWindowAroundIndex = useCallback(
-    (docId: string, centerIndex: number, totalCount: number) => {
-      if (totalCount <= 0) {
+  const loadPageAtIndex = useCallback(
+    (docId: string, targetPageIdx: number, pages: ReaderPage[]) => {
+      if (pages.length === 0) {
         windowRangeRef.current = { start: 0, end: 0 };
         setWindowStartIndex(0);
+        currentPageIdxRef.current = 0;
+        setCurrentPageIdx(0);
         segmentsRef.current = [];
         setSegments([]);
         return;
       }
 
-      if (totalCount <= INITIAL_WINDOW_SIZE) {
-        const allSegs = listSegmentsWindowByDocument(docId, 0, totalCount);
-        windowRangeRef.current = { start: 0, end: allSegs.length };
-        setWindowStartIndex(0);
-        segmentsRef.current = allSegs;
-        setSegments(allSegs);
-        return;
-      }
-
-      const halfBefore = Math.floor(INITIAL_WINDOW_SIZE * 0.25);
-      const start = Math.max(
-        0,
-        Math.min(centerIndex - halfBefore, totalCount - INITIAL_WINDOW_SIZE)
-      );
-      const slice = listSegmentsWindowByDocument(docId, start, INITIAL_WINDOW_SIZE);
-      windowRangeRef.current = { start, end: start + slice.length };
-      setWindowStartIndex(start);
+      const clampedPageIdx = Math.max(0, Math.min(targetPageIdx, pages.length - 1));
+      const page = pages[clampedPageIdx];
+      const slice = listSegmentsWindowByDocument(docId, page.startIndex, page.count);
+      windowRangeRef.current = { start: page.startIndex, end: page.startIndex + slice.length };
+      setWindowStartIndex(page.startIndex);
+      currentPageIdxRef.current = clampedPageIdx;
+      setCurrentPageIdx(clampedPageIdx);
       segmentsRef.current = slice;
       setSegments(slice);
     },
     []
   );
 
-  const handleLoadNextWindowBatch = useCallback(() => {
-    if (!id || isFetchingMoreRef.current) return;
-    const total = skeletonsRef.current.length;
-    const currentEnd = windowRangeRef.current.end;
-    if (currentEnd >= total) return;
+  const handleGoToPage = useCallback(
+    (targetPageIdx: number) => {
+      if (!id) return;
+      const pages = readerPagesRef.current;
+      if (pages.length === 0) return;
 
-    isFetchingMoreRef.current = true;
-    try {
-      const nextChunk = listSegmentsWindowByDocument(id, currentEnd, WINDOW_STEP_SIZE);
-      if (nextChunk.length > 0) {
-        const merged = [...segmentsRef.current, ...nextChunk];
-        windowRangeRef.current = {
-          start: windowRangeRef.current.start,
-          end: currentEnd + nextChunk.length
-        };
-        segmentsRef.current = merged;
-        setSegments(merged);
+      const clampedPageIdx = Math.max(0, Math.min(targetPageIdx, pages.length - 1));
+      const curIdx = currentPageIdxRef.current;
+      const currentPage = pages[curIdx];
+      const targetPage = pages[clampedPageIdx];
+      if (!targetPage) return;
+
+      clearPendingDwell();
+
+      if (
+        clampedPageIdx === curIdx + 1 &&
+        currentPage &&
+        !exploreLockedRef.current &&
+        scrollSnapshotRef.current.lastIndex >= currentPage.endIndex - 1
+      ) {
+        persistScrollNow({ advanceFurthest: true });
+      } else if (clampedPageIdx > curIdx + 1) {
+        exploreLockedRef.current = true;
+      } else {
+        persistScrollNow({ advanceFurthest: false });
       }
-    } finally {
-      isFetchingMoreRef.current = false;
-    }
-  }, [id]);
 
-  const handleLoadPreviousWindowBatch = useCallback(() => {
-    if (!id || isFetchingMoreRef.current) return;
-    const currentStart = windowRangeRef.current.start;
-    if (currentStart <= 0) return;
+      setCollapsedSectionIndices((prev) => (Object.keys(prev).length === 0 ? prev : {}));
+      setCollapsedHeadingIds((prev) => (Object.keys(prev).length === 0 ? prev : {}));
 
-    isFetchingMoreRef.current = true;
-    try {
-      const newStart = Math.max(0, currentStart - WINDOW_STEP_SIZE);
-      const countToFetch = currentStart - newStart;
-      const prevChunk = listSegmentsWindowByDocument(id, newStart, countToFetch);
-      if (prevChunk.length > 0) {
-        const merged = [...prevChunk, ...segmentsRef.current];
-        windowRangeRef.current = {
-          start: newStart,
-          end: windowRangeRef.current.end
-        };
-        setWindowStartIndex(newStart);
-        segmentsRef.current = merged;
-        setSegments(merged);
-      }
-    } finally {
-      isFetchingMoreRef.current = false;
-    }
-  }, [id]);
+      programmaticScrollUntilRef.current = Date.now() + 650;
+      setChromeHidden(false);
+      loadPageAtIndex(id, clampedPageIdx, pages);
+
+      scrollSnapshotRef.current = {
+        firstIndex: targetPage.startIndex,
+        lastIndex: targetPage.startIndex,
+        offset: 0,
+        dirty: true
+      };
+      setCurrentSegmentIndex(targetPage.startIndex);
+      const pct = computeReadingProgressPercent({
+        firstVisibleIndex: targetPage.startIndex,
+        lastVisibleIndex: targetPage.startIndex,
+        totalSegments: skeletonsRef.current.length,
+        scrollOffset: 0
+      });
+      setCurrentProgressPercent(pct);
+
+      setTimeout(() => {
+        flatListRef.current?.scrollToOffset({ offset: 0, animated: false });
+      }, 30);
+    },
+    [clearPendingDwell, id, loadPageAtIndex, persistScrollNow]
+  );
 
   const scrollToSegmentIndex = useCallback(
     (targetOriginalIndex: number, animated: boolean) => {
@@ -423,10 +431,15 @@ export default function DocumentReaderScreen() {
       if (skels.length === 0 || !id) return;
       const clampedOriginal = Math.min(skels.length - 1, Math.max(0, targetOriginalIndex));
 
-      // If targetOriginalIndex is outside the currently loaded window, load a window centered around it
+      const pages = readerPagesRef.current;
+      const targetPageIdx = findPageIndexForSegment(pages, clampedOriginal);
       const { start, end } = windowRangeRef.current;
-      if (clampedOriginal < start || clampedOriginal >= end) {
-        loadWindowAroundIndex(id, clampedOriginal, skels.length);
+      if (
+        targetPageIdx !== currentPageIdxRef.current ||
+        clampedOriginal < start ||
+        clampedOriginal >= end
+      ) {
+        loadPageAtIndex(id, targetPageIdx, pages);
       }
 
       // Unfold any collapsed section or heading that might hide targetOriginalIndex
@@ -454,7 +467,7 @@ export default function DocumentReaderScreen() {
         });
       }, 45);
     },
-    [id, loadWindowAroundIndex]
+    [id, loadPageAtIndex]
   );
 
   const loadReader = useCallback(() => {
@@ -539,15 +552,14 @@ export default function DocumentReaderScreen() {
       initialFocusIndex = targetIdx;
     }
 
+    const computedPages = computeReaderPages(skels, { docType: d?.docType });
+    readerPagesRef.current = computedPages;
+
     if (!hasRestoredScrollRef.current) {
-      loadWindowAroundIndex(id, initialFocusIndex, skels.length);
+      const initialPageIdx = findPageIndexForSegment(computedPages, initialFocusIndex);
+      loadPageAtIndex(id, initialPageIdx, computedPages);
     } else {
-      const { start, end } = windowRangeRef.current;
-      const count = Math.max(INITIAL_WINDOW_SIZE, end - start);
-      const refreshedSlice = listSegmentsWindowByDocument(id, start, count);
-      windowRangeRef.current = { start, end: start + refreshedSlice.length };
-      segmentsRef.current = refreshedSlice;
-      setSegments(refreshedSlice);
+      loadPageAtIndex(id, currentPageIdxRef.current, computedPages);
     }
 
     if (!hasRestoredScrollRef.current && skels.length > 0) {
@@ -574,7 +586,7 @@ export default function DocumentReaderScreen() {
         }
       }
     }
-  }, [clearPendingDwell, id, loadWindowAroundIndex, scrollToSegmentIndex, targetSegmentId]);
+  }, [clearPendingDwell, id, loadPageAtIndex, scrollToSegmentIndex, targetSegmentId]);
 
   useFocusEffect(
     useCallback(() => {
@@ -838,10 +850,13 @@ export default function DocumentReaderScreen() {
 
   const currentCourseLessonIdx = useMemo(() => {
     if (courseLessons.length === 0) return -1;
+    if (readerPages.length === courseLessons.length) {
+      return Math.max(0, Math.min(currentPageIdx, courseLessons.length - 1));
+    }
     const cur = visibleEntries[0]?.originalIndex ?? 0;
     const found = courseLessons.findIndex((l) => cur >= l.startIdx && cur <= l.endIdx);
     return found >= 0 ? found : 0;
-  }, [courseLessons, visibleEntries]);
+  }, [courseLessons, readerPages.length, currentPageIdx, visibleEntries]);
 
   function handleJumpToTocItem(item: TocOutlineItem) {
     setTocModalVisible(false);
@@ -1130,6 +1145,222 @@ export default function DocumentReaderScreen() {
     controlsOpacity
   ]);
 
+  const safePageIdx =
+    readerPages.length > 0 ? Math.max(0, Math.min(currentPageIdx, readerPages.length - 1)) : 0;
+  const activePage = readerPages[safePageIdx] ?? null;
+
+  function renderMobilePageNav(mode: "course" | "document", position: "top" | "bottom") {
+    const prevIcon = dir.isRtlUI ? "chevron-right" : "chevron-left";
+    const nextIcon = dir.isRtlUI ? "chevron-left" : "chevron-right";
+    const isBottom = position === "bottom";
+
+    if (mode === "course") {
+      if (currentCourseLessonIdx < 0) return null;
+      const prevLesson = courseLessons[currentCourseLessonIdx - 1];
+      const nextLesson = courseLessons[currentCourseLessonIdx + 1];
+
+      return (
+        <View
+          style={{
+            flexDirection: dir.row,
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 8,
+            borderWidth: 1,
+            borderColor: isBottom ? theme.borderStrong : theme.border,
+            backgroundColor: isBottom ? theme.surface : theme.surfaceElevated,
+            borderRadius: 12,
+            paddingHorizontal: 12,
+            paddingVertical: isBottom ? 12 : 8
+          }}
+        >
+          <Pressable
+            disabled={currentCourseLessonIdx <= 0}
+            onPress={() => {
+              if (!prevLesson) return;
+              if (readerPages.length === courseLessons.length) {
+                handleGoToPage(currentCourseLessonIdx - 1);
+              } else {
+                scrollToSegmentIndex(prevLesson.startIdx, true);
+              }
+            }}
+            style={{
+              flexDirection: dir.row,
+              alignItems: "center",
+              gap: 4,
+              maxWidth: "36%",
+              opacity: currentCourseLessonIdx <= 0 ? 0.4 : 1,
+              borderRadius: 8,
+              paddingHorizontal: 10,
+              paddingVertical: 7,
+              backgroundColor: theme.surfaceMuted
+            }}
+          >
+            <DocTypeSvgIcon kind={prevIcon} color={theme.textPrimary} size={14} />
+            <Text
+              numberOfLines={1}
+              style={{ fontSize: 12, color: theme.textPrimary, fontFamily: fonts.uiMedium }}
+            >
+              {t.courseUi.prevLesson}
+            </Text>
+          </Pressable>
+
+          <View style={{ flex: 1, alignItems: "center" }}>
+            <Text style={{ fontSize: 12, color: theme.accentSoftText, fontFamily: fonts.uiSemiBold }}>
+              {t.courseUi.lessonIndicator(currentCourseLessonIdx + 1, courseLessons.length)}
+            </Text>
+            <Text
+              numberOfLines={1}
+              style={{ fontSize: 12, color: theme.textPrimary, fontFamily: fonts.enSemiBold }}
+            >
+              {courseLessons[currentCourseLessonIdx]?.title}
+            </Text>
+          </View>
+
+          <Pressable
+            disabled={currentCourseLessonIdx >= courseLessons.length - 1}
+            onPress={() => {
+              if (!nextLesson) return;
+              if (readerPages.length === courseLessons.length) {
+                handleGoToPage(currentCourseLessonIdx + 1);
+              } else {
+                scrollToSegmentIndex(nextLesson.startIdx, true);
+              }
+            }}
+            style={{
+              flexDirection: dir.row,
+              alignItems: "center",
+              gap: 4,
+              maxWidth: "38%",
+              opacity: currentCourseLessonIdx >= courseLessons.length - 1 ? 0.4 : 1,
+              borderRadius: 8,
+              paddingHorizontal: 10,
+              paddingVertical: 7,
+              backgroundColor: theme.primaryBtnBg
+            }}
+          >
+            <Text
+              numberOfLines={1}
+              style={{
+                flexShrink: 1,
+                fontSize: 12,
+                color: theme.primaryBtnText,
+                fontFamily: fonts.uiMedium
+              }}
+            >
+              {isBottom && nextLesson?.title
+                ? `${t.courseUi.nextLesson}: ${nextLesson.title}`
+                : t.courseUi.nextLesson}
+            </Text>
+            <DocTypeSvgIcon kind={nextIcon} color={theme.primaryBtnText} size={14} />
+          </Pressable>
+        </View>
+      );
+    }
+
+    if (doc?.docType === "course" || readerPages.length <= 1) {
+      return null;
+    }
+
+    const prevPage = readerPages[safePageIdx - 1];
+    const nextPage = readerPages[safePageIdx + 1];
+
+    return (
+      <View
+        style={{
+          flexDirection: dir.row,
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 8,
+          borderWidth: 1,
+          borderColor: theme.borderStrong,
+          backgroundColor: theme.surface,
+          borderRadius: 12,
+          paddingHorizontal: 12,
+          paddingVertical: isBottom ? 12 : 8
+        }}
+      >
+        <Pressable
+          disabled={safePageIdx <= 0}
+          onPress={() => handleGoToPage(safePageIdx - 1)}
+          style={{
+            flexDirection: dir.row,
+            alignItems: "center",
+            gap: 4,
+            maxWidth: "36%",
+            opacity: safePageIdx <= 0 ? 0.4 : 1,
+            borderRadius: 8,
+            paddingHorizontal: 10,
+            paddingVertical: 7,
+            backgroundColor: theme.surfaceElevated,
+            borderWidth: 1,
+            borderColor: theme.borderStrong
+          }}
+        >
+          <DocTypeSvgIcon kind={prevIcon} color={theme.textPrimary} size={14} />
+          <Text
+            numberOfLines={1}
+            style={{
+              flexShrink: 1,
+              fontSize: 12,
+              color: theme.textPrimary,
+              fontFamily: fonts.uiMedium
+            }}
+          >
+            {isBottom && prevPage?.title
+              ? `${t.reader.prevPage}: ${prevPage.title}`
+              : t.reader.prevPage}
+          </Text>
+        </Pressable>
+
+        <View style={{ flex: 1, alignItems: "center" }}>
+          <Text style={{ fontSize: 12, color: theme.accentSoftText, fontFamily: fonts.uiSemiBold }}>
+            {t.reader.pageIndicator(safePageIdx + 1, readerPages.length)}
+          </Text>
+          {activePage?.title ? (
+            <Text
+              numberOfLines={1}
+              style={{ fontSize: 12, color: theme.textPrimary, fontFamily: fonts.enSemiBold }}
+            >
+              {activePage.title}
+            </Text>
+          ) : null}
+        </View>
+
+        <Pressable
+          disabled={safePageIdx >= readerPages.length - 1}
+          onPress={() => handleGoToPage(safePageIdx + 1)}
+          style={{
+            flexDirection: dir.row,
+            alignItems: "center",
+            gap: 4,
+            maxWidth: "38%",
+            opacity: safePageIdx >= readerPages.length - 1 ? 0.4 : 1,
+            borderRadius: 8,
+            paddingHorizontal: 10,
+            paddingVertical: 7,
+            backgroundColor: theme.primaryBtnBg
+          }}
+        >
+          <Text
+            numberOfLines={1}
+            style={{
+              flexShrink: 1,
+              fontSize: 12,
+              color: theme.primaryBtnText,
+              fontFamily: fonts.uiMedium
+            }}
+          >
+            {isBottom && nextPage?.title
+              ? `${t.reader.nextPage}: ${nextPage.title}`
+              : t.reader.nextPage}
+          </Text>
+          <DocTypeSvgIcon kind={nextIcon} color={theme.primaryBtnText} size={14} />
+        </Pressable>
+      </View>
+    );
+  }
+
   return (
     <View style={[styles.container, { backgroundColor: theme.bg }]}>
       {/* Solid status-bar safe-area cover so sliding chrome disappears cleanly behind it */}
@@ -1390,11 +1621,9 @@ export default function DocumentReaderScreen() {
         windowSize={7}
         updateCellsBatchingPeriod={50}
         removeClippedSubviews={Platform.OS === "android"}
-        onEndReached={handleLoadNextWindowBatch}
-        onEndReachedThreshold={0.5}
         ListHeaderComponent={
           <View style={{ gap: 10 }}>
-            {doc?.docType === "course" && courseLessons.length > 0 && windowStartIndex === 0 ? (
+            {doc?.docType === "course" && courseLessons.length > 0 ? (
               <View
                 style={{
                   borderWidth: 1,
@@ -1451,72 +1680,7 @@ export default function DocumentReaderScreen() {
                   </View>
                 </View>
 
-                {currentCourseLessonIdx >= 0 && (
-                  <View
-                    style={{
-                      flexDirection: dir.row,
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      gap: 8,
-                      borderWidth: 1,
-                      borderColor: theme.border,
-                      backgroundColor: theme.surfaceElevated,
-                      borderRadius: 8,
-                      paddingHorizontal: 12,
-                      paddingVertical: 8
-                    }}
-                  >
-                    <Pressable
-                      disabled={currentCourseLessonIdx <= 0}
-                      onPress={() => {
-                        const prev = courseLessons[currentCourseLessonIdx - 1];
-                        if (prev) scrollToSegmentIndex(prev.startIdx, true);
-                      }}
-                      style={{
-                        opacity: currentCourseLessonIdx <= 0 ? 0.4 : 1,
-                        borderRadius: 8,
-                        paddingHorizontal: 10,
-                        paddingVertical: 6,
-                        backgroundColor: theme.surfaceMuted
-                      }}
-                    >
-                      <Text style={{ fontSize: 12, color: theme.textPrimary, fontFamily: fonts.uiMedium }}>
-                        {t.courseUi.prevLesson}
-                      </Text>
-                    </Pressable>
-
-                    <View style={{ flex: 1, alignItems: "center" }}>
-                      <Text style={{ fontSize: 12, color: theme.accentSoftText, fontFamily: fonts.uiSemiBold }}>
-                        {t.courseUi.lessonIndicator(currentCourseLessonIdx + 1, courseLessons.length)}
-                      </Text>
-                      <Text
-                        numberOfLines={1}
-                        style={{ fontSize: 12, color: theme.textPrimary, fontFamily: fonts.enSemiBold }}
-                      >
-                        {courseLessons[currentCourseLessonIdx]?.title}
-                      </Text>
-                    </View>
-
-                    <Pressable
-                      disabled={currentCourseLessonIdx >= courseLessons.length - 1}
-                      onPress={() => {
-                        const next = courseLessons[currentCourseLessonIdx + 1];
-                        if (next) scrollToSegmentIndex(next.startIdx, true);
-                      }}
-                      style={{
-                        opacity: currentCourseLessonIdx >= courseLessons.length - 1 ? 0.4 : 1,
-                        borderRadius: 8,
-                        paddingHorizontal: 10,
-                        paddingVertical: 6,
-                        backgroundColor: theme.primaryBtnBg
-                      }}
-                    >
-                      <Text style={{ fontSize: 12, color: theme.primaryBtnText, fontFamily: fonts.uiMedium }}>
-                        {t.courseUi.nextLesson}
-                      </Text>
-                    </Pressable>
-                  </View>
-                )}
+                {renderMobilePageNav("course", "top")}
 
                 <Pressable
                   onPress={() => setCurriculumOpen((v) => !v)}
@@ -1554,7 +1718,13 @@ export default function DocumentReaderScreen() {
                       return (
                         <Pressable
                           key={lesson.segmentId}
-                          onPress={() => scrollToSegmentIndex(lesson.startIdx, true)}
+                          onPress={() => {
+                            if (readerPages.length === courseLessons.length) {
+                              handleGoToPage(lesson.index);
+                            } else {
+                              scrollToSegmentIndex(lesson.startIdx, true);
+                            }
+                          }}
                           style={{
                             flexDirection: "row",
                             alignItems: "center",
@@ -1591,60 +1761,15 @@ export default function DocumentReaderScreen() {
               </View>
             ) : null}
 
-            {windowStartIndex > 0 ? (
-              <Pressable
-                onPress={handleLoadPreviousWindowBatch}
-                style={[
-                  styles.windowBatchBanner,
-                  {
-                    backgroundColor: theme.surfaceElevated,
-                    borderColor: theme.borderStrong
-                  }
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.windowBatchText,
-                    { color: theme.accent, fontFamily: fonts.uiBold }
-                  ]}
-                >
-                  {t.reader.loadPreviousBatch(
-                    Math.max(1, windowStartIndex - WINDOW_STEP_SIZE + 1),
-                    windowStartIndex
-                  )}
-                </Text>
-              </Pressable>
-            ) : null}
+            {renderMobilePageNav("document", "top")}
           </View>
         }
         ListFooterComponent={
-          windowStartIndex + segments.length < skeletons.length ? (
-            <Pressable
-              onPress={handleLoadNextWindowBatch}
-              style={[
-                styles.windowBatchBanner,
-                {
-                  backgroundColor: theme.surfaceElevated,
-                  borderColor: theme.borderStrong
-                }
-              ]}
-            >
-              <Text
-                style={[
-                  styles.windowBatchText,
-                  { color: theme.accent, fontFamily: fonts.uiBold }
-                ]}
-              >
-                {t.reader.loadNextBatch(
-                  windowStartIndex + segments.length + 1,
-                  Math.min(
-                    skeletons.length,
-                    windowStartIndex + segments.length + WINDOW_STEP_SIZE
-                  )
-                )}
-              </Text>
-            </Pressable>
-          ) : null
+          <View style={{ marginTop: 8 }}>
+            {doc?.docType === "course" && courseLessons.length > 0
+              ? renderMobilePageNav("course", "bottom")
+              : renderMobilePageNav("document", "bottom")}
+          </View>
         }
         onScrollToIndexFailed={(info) => {
           const approxOffset = info.averageItemLength * info.index;
@@ -3800,18 +3925,6 @@ const styles = StyleSheet.create({
     borderRadius: 999
   },
   listContent: { padding: 16, gap: 10, paddingBottom: 88 },
-  windowBatchBanner: {
-    borderRadius: 12,
-    borderWidth: 1,
-    paddingVertical: 11,
-    paddingHorizontal: 14,
-    alignItems: "center",
-    justifyContent: "center",
-    marginVertical: 4
-  },
-  windowBatchText: {
-    fontSize: 12.5
-  },
   segmentWrapper: { gap: 10 },
   chapterHeaderBlock: {
     borderRadius: 14,
